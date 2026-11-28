@@ -1105,10 +1105,13 @@ function openLeanSysSenkron(onDone){
   const radio=(grp,val,label,chk,on,dis)=>{ const r=el('input',{type:'radio',name:grp,style:'margin-right:8px'}); r.checked=!!chk; if(dis)r.disabled=true; r.onchange=()=>on(val);
     return el('label',{style:'display:flex;align-items:center;cursor:'+(dis?'not-allowed':'pointer')+';padding:4px 0;'+(dis?'opacity:.5':'')},r,label); };
   const fFrom=el('input',{type:'date',class:'inp',value:'2026-01-01'}), fTo=el('input',{type:'date',class:'inp',value:bugun});
-  const cVel=el('input',{type:'checkbox',checked:true}), cHen=el('input',{type:'checkbox',checked:true});
+  // LeanSys şube no → ad (VW_SUBERECID); Veliköy + Hendek varsayılan seçili, diğerleri isteğe bağlı
+  const LOKS=[[10,'Veliköy',true],[13,'Hendek',true],[6,'Çerkezköy',false],[8,'Eskişehir',false],[9,'Ankara',false],[5,'Adana',false],[4,'Bursa',false]]
+    .map(([no,ad,sec])=>({no,ad,cb:el('input',{type:'checkbox',checked:sec})}));
+  const seciliSube=()=>LOKS.filter(l=>l.cb.checked).map(l=>l.no);
   const gkkBox=el('div',{},
     el('label',{class:'lab',style:'margin-top:8px'},'Lokasyon'),
-    el('div',{style:'display:flex;gap:18px'},el('label',{},cVel,' Veliköy'),el('label',{},cHen,' Hendek')),
+    el('div',{style:'display:flex;flex-wrap:wrap;gap:6px 18px'},...LOKS.map(l=>el('label',{style:'cursor:pointer'},l.cb,' '+l.ad))),
     el('label',{class:'lab',style:'margin-top:8px'},'Yazma şekli'),
     radio('lss_mod','ekle','Eksikleri ekle — kaydı olmayan mal kabullere (mevcut kayıtlara dokunmaz)',true,v=>mod=v),
     radio('lss_mod','uzerine','Aralığı sil ve LeanSys’ten yeniden yaz'+(isAdmin?'':' (yalnız admin)'),false,v=>mod=v,!isAdmin));
@@ -1123,12 +1126,12 @@ function openLeanSysSenkron(onDone){
   const status=el('div',{style:'margin-top:10px;font-size:13px;white-space:pre-wrap'});
   function url(kuru){
     const q=['from='+fFrom.value,'to='+fTo.value]; if(kuru)q.push('kuru=1');
-    if(tur==='gkk'){ const s=[cVel.checked?10:null,cHen.checked?13:null].filter(Boolean); q.push('sube='+s.join(','),'mod='+mod); }
+    if(tur==='gkk'){ q.push('sube='+seciliSube().join(','),'mod='+mod); }
     return 'http://127.0.0.1:17777/'+(tur==='gkk'?'refreshgkk':'refreshuretim')+'?'+q.join('&');
   }
   async function cagir(kuru){
     if(!fFrom.value||!fTo.value){ toast('Tarih aralığı seç.','err'); return null; }
-    if(tur==='gkk'&&!cVel.checked&&!cHen.checked){ toast('En az bir lokasyon seç.','err'); return null; }
+    if(tur==='gkk'&&!seciliSube().length){ toast('En az bir lokasyon seç.','err'); return null; }
     status.textContent=kuru?'Önizleniyor… (LeanSys okunuyor)':'Çalışıyor… (LeanSys okunuyor, web ERP’ye yazılıyor)';
     try{ const r=await fetch(url(kuru),{mode:'cors'}); const j=await r.json();
       if(!j.ok){ status.textContent='Hata: '+(j.error||'?'); return null; } status.textContent=j.ozet||'Tamam'; return j.ozet||'';
