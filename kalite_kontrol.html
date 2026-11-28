@@ -907,6 +907,7 @@ async function renderMalKabul(){
     el('button',{class:'btn sm sec',style:'flex:0',onclick:()=>{fSearch.value='';fFrom.value='';fTo.value='';fTur.value='0';fDepo.value='';load();}},'Temizle'),
     el('button',{class:'btn sm',style:'flex:0',title:'LeanSys mal kabul aktarım penceresini açar (stok kodu / tarih seç → AKTAR). İlk seferde tarayıcı “Aç” diye sorabilir. Aktarım bitince 🔄 Yenile ile listeyi tazele.',onclick:()=>{fetch('http://127.0.0.1:17777/open?app=malkabul',{mode:'cors'}).then(()=>toast('Mal Kabul aktarım penceresi açılıyor… Aktarım bitince 🔄 Yenile’ye bas.','ok')).catch(()=>toast('LeanSys ajanı kapalı. Önce LeanSys_Agent çalışmalı (Startup).','err'));}},'📥 LeanSys’ten Aktar'),
     el('button',{class:'btn sm sec',style:'flex:0',title:'Listeyi yeniden yükle (aktarımdan sonra yeni kayıtları getir) — filtreler korunur',onclick:()=>load()},'🔄 Yenile'),
+    el('button',{class:'btn sm',style:'flex:0',title:'LeanSys’ten GKK ölçümlerini / üretimleri tarih aralığıyla senkronla (salt okuma; eksikleri ekle ya da aralığı yeniden yaz)',onclick:()=>openLeanSysSenkron(load)},'🔁 LeanSys Senkron'),
     el('div',{class:'grow'}), mkTools, cnt)));
   const out=el('div'); root.append(out);
   let _mkSeq=0;
@@ -1087,6 +1088,67 @@ async function cleanSelectedGirisRecords(){
   renderMalKabul();
 }
 // 🎲 Mal Kabul — TOPLU otomatik giriş kontrolü (üretimdeki gibi, ama daha basit: zaman çizelgesi yok, irsaliye gününde tek kontrol)
+// ====================== LeanSys SENKRON (GKK + Üretim) ======================
+// LeanSys (SALT-OKUMA) -> bu app'in tabloları. Yerel ajan (127.0.0.1:17777) çalıştırır; LeanSys'e ASLA yazılmaz.
+// GKK: gerçek LeanSys giriş kontrol ölçümleri control_records(stage='giris', note='leansys-gkk') olarak gelir, düzenlenebilir.
+//   ekle    = web ERP'de giriş kaydı olmayan mal kabullere ekler (elle düzeltilmiş kayıtlara dokunmaz)
+//   uzerine = seçili aralıktaki mal kabullerin web ERP giriş kayıtlarını siler, LeanSys'ten yeniden yazar (admin)
+function openLeanSysSenkron(onDone){
+  const root=$('#modalRoot');
+  const bg=el('div',{class:'modal-bg',onclick:e=>{if(e.target===bg)root.innerHTML='';}});
+  const m=el('div',{class:'modal',style:'position:relative;max-width:560px'});
+  m.append(el('button',{class:'close-x',onclick:()=>root.innerHTML=''},'×'));
+  m.append(el('h3',{},'🔁 LeanSys Senkron'));
+  const bugun=new Date().toISOString().slice(0,10);
+  const isAdmin=!!(PROFILE&&PROFILE.is_admin);
+  let tur='gkk', mod='ekle';
+  const radio=(grp,val,label,chk,on,dis)=>{ const r=el('input',{type:'radio',name:grp,style:'margin-right:8px'}); r.checked=!!chk; if(dis)r.disabled=true; r.onchange=()=>on(val);
+    return el('label',{style:'display:flex;align-items:center;cursor:'+(dis?'not-allowed':'pointer')+';padding:4px 0;'+(dis?'opacity:.5':'')},r,label); };
+  const fFrom=el('input',{type:'date',class:'inp',value:'2026-01-01'}), fTo=el('input',{type:'date',class:'inp',value:bugun});
+  const cVel=el('input',{type:'checkbox',checked:true}), cHen=el('input',{type:'checkbox',checked:true});
+  const gkkBox=el('div',{},
+    el('label',{class:'lab',style:'margin-top:8px'},'Lokasyon'),
+    el('div',{style:'display:flex;gap:18px'},el('label',{},cVel,' Veliköy'),el('label',{},cHen,' Hendek')),
+    el('label',{class:'lab',style:'margin-top:8px'},'Yazma şekli'),
+    radio('lss_mod','ekle','Eksikleri ekle — kaydı olmayan mal kabullere (mevcut kayıtlara dokunmaz)',true,v=>mod=v),
+    radio('lss_mod','uzerine','Aralığı sil ve LeanSys’ten yeniden yaz'+(isAdmin?'':' (yalnız admin)'),false,v=>mod=v,!isAdmin));
+  m.append(
+    el('label',{class:'lab'},'Veri'),
+    radio('lss_tur','gkk','Giriş kalite kontrol ölçümleri (GKK)',true,v=>{tur=v;gkkBox.style.display='';}),
+    radio('lss_tur','uretim','Üretimler',false,v=>{tur=v;gkkBox.style.display='none';}),
+    el('div',{style:'display:flex;gap:12px;margin-top:8px'},
+      el('div',{class:'field'},el('label',{class:'lab'},'Başlangıç (irsaliye / üretim tarihi)'),fFrom),
+      el('div',{class:'field'},el('label',{class:'lab'},'Bitiş'),fTo)),
+    gkkBox);
+  const status=el('div',{style:'margin-top:10px;font-size:13px;white-space:pre-wrap'});
+  function url(kuru){
+    const q=['from='+fFrom.value,'to='+fTo.value]; if(kuru)q.push('kuru=1');
+    if(tur==='gkk'){ const s=[cVel.checked?10:null,cHen.checked?13:null].filter(Boolean); q.push('sube='+s.join(','),'mod='+mod); }
+    return 'http://127.0.0.1:17777/'+(tur==='gkk'?'refreshgkk':'refreshuretim')+'?'+q.join('&');
+  }
+  async function cagir(kuru){
+    if(!fFrom.value||!fTo.value){ toast('Tarih aralığı seç.','err'); return null; }
+    if(tur==='gkk'&&!cVel.checked&&!cHen.checked){ toast('En az bir lokasyon seç.','err'); return null; }
+    status.textContent=kuru?'Önizleniyor… (LeanSys okunuyor)':'Çalışıyor… (LeanSys okunuyor, web ERP’ye yazılıyor)';
+    try{ const r=await fetch(url(kuru),{mode:'cors'}); const j=await r.json();
+      if(!j.ok){ status.textContent='Hata: '+(j.error||'?'); return null; } status.textContent=j.ozet||'Tamam'; return j.ozet||'';
+    }catch(e){ status.textContent='LeanSys ajanı kapalı (LeanSys_Agent çalışmalı).'; return null; }
+  }
+  const bOn=el('button',{class:'btn sec',onclick:async()=>{ bOn.disabled=bGo.disabled=true; await cagir(true); bOn.disabled=bGo.disabled=false; }},'Önizle');
+  const bGo=el('button',{class:'btn',style:'margin-left:8px',onclick:async()=>{
+    bOn.disabled=bGo.disabled=true;
+    try{
+      if(tur==='gkk'&&mod==='uzerine'){
+        const on=await cagir(true); if(on==null) return;
+        if(!confirm('Seçili aralıktaki mal kabullerin web ERP giriş kalite kayıtları SİLİNİP LeanSys’ten yeniden yazılacak (elle yapılan düzeltmeler dahil).\n\n'+on+'\n\nDevam?')) { status.textContent='İptal edildi.'; return; }
+      }
+      const s=await cagir(false); if(s!=null){ toast('LeanSys senkron tamam.','ok'); try{ onDone&&onDone(); }catch(e){} try{ loadControlCounts(); }catch(e){} }
+    } finally { bOn.disabled=bGo.disabled=false; }
+  }},'Çalıştır');
+  m.append(el('div',{style:'margin-top:12px'},bOn,bGo),status);
+  bg.append(m); root.innerHTML=''; root.append(bg);
+}
+
 async function openMalKabulAuto(){
   if(!(can('auto')||(PROFILE&&PROFILE.is_admin))){ toast('Yetki yok.','err'); return; }
   const root=$('#modalRoot');
