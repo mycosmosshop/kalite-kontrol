@@ -1145,7 +1145,23 @@ function openLeanSysSenkron(onDone){
       const s=await cagir(false); if(s!=null){ toast('LeanSys senkron tamam.','ok'); try{ onDone&&onDone(); }catch(e){} try{ loadControlCounts(); }catch(e){} }
     } finally { bOn.disabled=bGo.disabled=false; }
   }},'Çalıştır');
-  m.append(el('div',{style:'margin-top:12px'},bOn,bGo),status);
+  // Otomatik çekme anahtarı (yerel ajan + günlük 12:00 Windows görevi; kapalıyken görev çalışır ama hiçbir şey çekmez)
+  const otoChk=el('input',{type:'checkbox',disabled:true,style:'margin-right:8px'});
+  const otoTxt=el('span',{},'Otomatik çekme — durum alınıyor…');
+  const otoSon=el('div',{style:'font-size:12px;color:var(--muted);margin-top:4px;white-space:pre-wrap'});
+  const oto=el('div',{style:'margin-top:14px;padding-top:10px;border-top:1px solid var(--border,#ddd)'},
+    el('label',{style:'display:flex;align-items:center;cursor:pointer;font-weight:600'},otoChk,otoTxt),otoSon);
+  async function otoDurum(q){
+    try{ const r=await fetch('http://127.0.0.1:17777/otomatiksenkron'+(q||''),{mode:'cors'}); const j=await r.json();
+      otoChk.disabled=false; otoChk.checked=!!j.acik;
+      otoTxt.textContent='Otomatik çekme (her gün '+(j.saat||'12:00')+', üretim son 3 gün + GKK son 14 gün, eksikleri ekle): '+(j.acik?'AÇIK':'KAPALI');
+      otoSon.textContent=j.son?('Son çalışma: '+j.son):'Henüz otomatik çalışmadı.';
+      if(q) toast('Otomatik çekme '+(j.acik?'açıldı':'kapatıldı')+'.','ok');
+    }catch(e){ otoChk.disabled=true; otoTxt.textContent='Otomatik çekme: LeanSys ajanı kapalı, durum alınamadı.'; }
+  }
+  otoChk.onchange=()=>{ otoChk.disabled=true; otoDurum('?durum='+(otoChk.checked?'ac':'kapat')); };
+  otoDurum();
+  m.append(el('div',{style:'margin-top:12px'},bOn,bGo),status,oto);
   bg.append(m); root.innerHTML=''; root.append(bg);
 }
 
