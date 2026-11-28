@@ -939,7 +939,7 @@ async function renderMalKabul(){
     if(my!==_mkSeq) return;   // ikinci await sonrası tekrar kontrol
     // bu mal kabul satırlarının giriş kontrol kayıtları (rec_id → sonuç/say) → tıklanabilir rozet
     const ctrlMap={}; const recIds=rows.map(r=>r.rec_id).filter(x=>x!=null);
-    for(let i=0;i<recIds.length;i+=200){ const {data:cr}=await sb.from('control_records').select('mal_kabul_rec_id,overall_result').in('mal_kabul_rec_id',recIds.slice(i,i+200)); (cr||[]).forEach(c=>{ const k=c.mal_kabul_rec_id; if(k==null)return; const cur=ctrlMap[k]||{n:0,ret:false}; cur.n++; if(c.overall_result==='RET')cur.ret=true; ctrlMap[k]=cur; }); }
+    for(let i=0;i<recIds.length;i+=200){ const {data:cr}=await sb.from('control_records').select('mal_kabul_rec_id,overall_result').in('mal_kabul_rec_id',recIds.slice(i,i+200)); (cr||[]).forEach(c=>{ const k=c.mal_kabul_rec_id; if(k==null)return; const cur=ctrlMap[k]||{n:0,ret:false,bos:0}; if(c.overall_result==null){ cur.bos++; } else { cur.n++; if(c.overall_result==='RET')cur.ret=true; } ctrlMap[k]=cur; }); }
     if(my!==_mkSeq) return;
     _mkLastRows=rows;
     const c=$('#mkCount'); if(c)c.textContent=String(rows.length)+(rows.length>=500?'+':'');
@@ -953,7 +953,8 @@ async function renderMalKabul(){
     const body=el('tbody',{id:'mkBody'});
     function mkCtrlCell(r){
       const cc=ctrlMap[r.rec_id];
-      if(cc){ const cls=cc.ret?'ret':'ok'; const txt='GKK '+(cc.ret?'RET':'OK')+(cc.n>1?(' ×'+cc.n):'');
+      if(cc && cc.bos && !cc.n) return el('span',{class:'pill gray',style:'cursor:pointer',title:'Kayıt içeriği temizlenmiş — ölçümü girmek için aç',onclick:e=>{e.stopPropagation();girisKaliteGir(r);}},'kontrol gir ▸');
+      if(cc && cc.n){ const cls=cc.ret?'ret':'ok'; const txt='GKK '+(cc.ret?'RET':'OK')+(cc.n>1?(' ×'+cc.n):'');
         return el('span',{class:'pill '+cls,style:'cursor:pointer',title:'Giriş kalite (GKK) ölçüm sonuçlarını gör',onclick:e=>{e.stopPropagation();openGirisRecord(r.rec_id,r.stok_kodu,(r.seri||'')+(r.sira?(' / '+r.sira):''));}},txt); }
       const hasPlan=planSet.has(r.stok_kodu);
       if(hasPlan && !r._iz) return el('span',{class:'pill gray',style:'cursor:pointer',title:'Bu mal kabul için giriş kontrolü gir',onclick:e=>{e.stopPropagation();girisKaliteGir(r);}},'kontrol gir ▸');
@@ -1025,7 +1026,7 @@ async function _renderGirisKalite(root, embed){
     if(error){ out.innerHTML='<div class="msg err">'+esc(error.message)+'</div>'; return; }
     const rows=data||[];
     const ids=rows.map(r=>r.rec_id).filter(x=>x!=null);
-    const doneSet=new Set(); if(ids.length){ const {data:dr}=await sb.from('control_records').select('mal_kabul_rec_id').in('mal_kabul_rec_id',ids); (dr||[]).forEach(d=>{if(d.mal_kabul_rec_id!=null)doneSet.add(d.mal_kabul_rec_id);}); }
+    const doneSet=new Set(); if(ids.length){ const {data:dr}=await sb.from('control_records').select('mal_kabul_rec_id,overall_result').in('mal_kabul_rec_id',ids); (dr||[]).forEach(d=>{if(d.mal_kabul_rec_id!=null&&d.overall_result!=null)doneSet.add(d.mal_kabul_rec_id);}); }
     if(my!==_gkSeq) return;
     const codes=[...new Set(rows.map(r=>r.stok_kodu).filter(Boolean))];
     const planSet=new Set(); if(codes.length){ const {data:pp}=await sb.from('control_plan_items').select('stock_code').in('stock_code',codes).eq('giris_kalite',true).eq('active',true); (pp||[]).forEach(p=>planSet.add(p.stock_code)); }
@@ -1055,7 +1056,9 @@ async function _renderGirisKalite(root, embed){
   load();
 }
 // Mal kabul kaydından SERİ BAŞI ile AYNI kontrol modalını aç (openControl, sahte-üretim) — stage='giris'
-function girisKaliteGir(mk){
+async function girisKaliteGir(mk){
+  if(mk.rec_id!=null){ try{ const {data:bos}=await sb.from('control_records').select('*').eq('mal_kabul_rec_id',mk.rec_id).eq('stage','giris').is('overall_result',null).limit(1);
+    if(bos&&bos.length){ editRecord(bos[0],null); return; } }catch(e){} }
   const irs=(mk.seri||'')+(mk.sira?(' / '+mk.sira):'');
   const p={ id:null, stock_code:mk.stok_kodu, stock_name:mk.stok_adi, op_no:null,
     start_time: null, end_time:null, prod_date:mk.tarih, giris_tarih:mk.tarih,   // kontrol saati elle/boş(=şimdi); otomatik doldur'da random 08:01–17:30
@@ -1975,6 +1978,53 @@ async function unlockPlan(sc){
   try{ await sb.from('control_plan_locks').delete().eq('stock_code',sc); toast('Koruma kaldırıldı.','ok'); renderPlan(); }
   catch(e){ toast(esc(e.message||String(e)),'err'); }
 }
+async function planKoru(sc){
+  if(!sc) return;
+  await markPlanEdited(sc,'elle koruma'); toast(`${sc} LeanSys çekiminde korunuyor.`,'ok'); renderPlan();
+}
+// Tek planı LeanSys'ten çek + üzerine yaz (ajan → ara tablo → _lkpFlush); koruma kalkar. LeanSys'e yazılmaz.
+async function planLeanSysGuncelle(sc){
+  if(!can('plan')){ toast('Bu işlem için yetkin yok (plan).','err'); return; }
+  if(!confirm(`"${sc}" planı LeanSys’ten çekilip buradaki planın ÜZERİNE yazılacak, koruması kalkacak.\n(Buradaki elle/Excel değişiklikler gider; LeanSys’e dokunulmaz.)\nDevam?`)) return;
+  try{ const r=await fetch('http://127.0.0.1:17777/refreshplan?codes='+encodeURIComponent(sc),{mode:'cors'}); const j=await r.json();
+    if(!j.ok){ toast('LeanSys tazeleme başarısız: '+esc(j.error||'?'),'err'); return; } }
+  catch(e){ toast('LeanSys ajanı kapalı/erişilemedi (LeanSys_Agent çalışmalı).','err'); return; }
+  const {data,error}=await sb.from('leansys_kontrol_plani').select('*').eq('stok_kodu',sc);
+  if(error){ toast(esc(error.message),'err'); return; }
+  if(!data||!data.length){ toast(`LeanSys’te "${sc}" için kontrol planı yok.`,'err'); return; }
+  try{ await _lkpFlush([{sc,lines:data}]); await sb.from('control_plan_locks').delete().eq('stock_code',sc); }
+  catch(e){ toast('Yazma hatası: '+esc(e.message||String(e)),'err'); return; }
+  toast(`${sc}: LeanSys’ten ${data.length} madde yazıldı, koruma kalktı.`,'ok'); PLAN_SEL=sc; renderPlan();
+}
+// AYAR: LeanSys çekiminde korunan planlar — gör, aç, korumayı kaldır, LeanSys'ten güncelle, yeni koruma ekle
+function korumaAyarPanel(){
+  const liste=el('div',{style:'max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:6px'},el('div',{class:'empty',style:'padding:10px'},'Yükleniyor…'));
+  const sayac=el('span',{class:'pill gray'},'…');
+  const yeni=el('input',{class:'inp',placeholder:'stok kodu (örn. 900.4.18P-S.10)',style:'max-width:260px'});
+  async function doldur(){
+    let locks=[]; try{ const {data}=await sb.from('control_plan_locks').select('*').eq('locked',true).order('updated_at',{ascending:false}); locks=data||[]; }catch(e){}
+    sayac.textContent=locks.length+' plan'; liste.innerHTML='';
+    if(!locks.length){ liste.append(el('div',{class:'empty',style:'padding:10px'},'Korunan plan yok.')); return; }
+    const adOf=sc=>{ const it=(PLAN||[]).find(x=>x.stock_code===sc&&x.stock_name); return it?it.stock_name:''; };
+    locks.forEach(l=>{ const nm=adOf(l.stock_code);
+      liste.append(el('div',{style:'display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap'},
+        el('span',{style:'font-weight:600;min-width:130px'},l.stock_code),
+        el('span',{style:'flex:1;min-width:160px;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},nm||''),
+        el('span',{class:'pill',style:'background:'+(l.kinds==='excel'?'#7b1fa2':'#0288d1')+';color:#fff;font-size:11px'},l.kinds==='excel'?'Excel':(l.kinds||'elle')),
+        el('span',{style:'color:var(--muted);font-size:11px;white-space:nowrap'},l.updated_at?fmtDT(l.updated_at):''),
+        el('button',{class:'btn sm sec',onclick:()=>{PLAN_SEL=l.stock_code;renderPlan();}},'Aç'),
+        el('button',{class:'btn sm sec',title:'LeanSys’ten çekip üzerine yaz (koruma kalkar)',onclick:()=>planLeanSysGuncelle(l.stock_code)},'🔄 LeanSys’ten Güncelle'),
+        el('button',{class:'btn sm sec',title:'Korumayı kaldır → sonraki LeanSys çekiminde güncellenir',onclick:()=>unlockPlan(l.stock_code)},'🔓 Korumayı Kaldır')));
+    });
+  }
+  doldur();
+  return collapseBar(el('span',{},'🛡 LeanSys Koruma Ayarları ',sayac),
+    el('p',{style:'color:var(--muted);margin:0 0 8px;font-size:13px',html:'Buradaki planlar LeanSys’ten <b>otomatik/toplu çekimde değişmez</b> (Excel’den içe aktarılanlar ve elle değiştirilenler). Bir planı LeanSys hâline döndürmek için <b>🔄 LeanSys’ten Güncelle</b>; bir sonraki çekimde güncellensin istiyorsan <b>🔓 Korumayı Kaldır</b>.'}),
+    el('div',{class:'row',style:'gap:8px;align-items:flex-end'},
+      el('div',{class:'field'},el('label',{class:'lab'},'Plan koru'),yeni),
+      el('button',{class:'btn sm',style:'flex:0',onclick:async()=>{ const sc=yeni.value.trim(); if(!sc){toast('Stok kodu yaz.','err');return;} await markPlanEdited(sc,'elle koruma'); yeni.value=''; toast(sc+' korunuyor.','ok'); doldur(); }},'🔒 Koru')),
+    liste);
+}
 window.addEventListener('beforeunload', e=>{ if(PLAN_DIRTY){ e.preventDefault(); e.returnValue=''; } });
 // kontrol planı antet (başlık) alanları — kalıcı: control_plan_headers (stok başına)
 const HDR_FIELDS=[
@@ -2228,14 +2278,18 @@ async function renderPlan(){
 
   if(canPlan){
   // ---- Excel içe aktarma (katlanır) ----
-  root.append(collapseBar('📄 Kontrol Planını Excel’den İçe Aktar',
+  root.append(collapseBar('📄 Kontrol Planını Excel’den İçe Aktar (LeanSys şablonu)',
     el('p',{style:'color:var(--muted);margin:0 0 12px;font-size:13px'},'Standart "Serial Control Plan" Excel dosyasını seç (operasyon no, hedef, limit, yöntem otomatik okunur). Plandaki kod (örn. 6FA.881.989) ile LeanSys stok kodu (örn. 700.0.454) farklı olduğu için, planın hangi stok koduna bağlanacağını seç.'),
     el('div',{class:'row'},
       el('div',{class:'field grow'},el('label',{class:'lab'},'Excel dosyası'),el('input',{type:'file',accept:'.xlsx,.xls',class:'inp',id:'planFile'})),
       field('Hedef Stok Kodu','plan_stock','örn. 700.0.454',prodStocks.map(x=>x[0])),
       el('button',{class:'btn sm',style:'flex:0',onclick:importPlan},'İçe Aktar')
-    )
+    ),
+    el('div',{class:'row',style:'gap:16px;align-items:center;flex-wrap:wrap'},
+      el('a',{class:'btn sm sec',style:'flex:0;text-decoration:none',href:'Kontrol_Plani_Sablonu.xlsx',download:'Kontrol Planı Şablonu.xlsx',title:'LeanSys’in “Excel Şablonunu İndir” ile verdiği şablonun aynısı (Veri + Listeler sayfası, Evet/Hayır listeleri). Doldurup buradan ya da LeanSys’ten “Excel’den Aktar” ile yükleyebilirsin.'},'📥 Kontrol Planı Şablonunu İndir'),
+      el('label',{style:'display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px'},el('input',{type:'checkbox',id:'plan_koru',checked:true}),'LeanSys çekiminde koru (otomatik/toplu çekim bu planı değiştirmez; yalnız “LeanSys’ten Güncelle” dersen değişir)'))
   ));
+  root.append(korumaAyarPanel());
   // ---- Plan ↔ Rota (operasyon kartı) makine eşleşmesi — teşhis (katlanır) ----
   if(PLAN_SEL){
     const eşBox=el('div',{},el('div',{class:'empty',style:'padding:10px'},'Yükleniyor…'));
@@ -2413,6 +2467,8 @@ async function renderPlan(){
         canPlan?el('button',{class:'btn sm sec',title:'Versiyonla / arşivle / geri yükle',onclick:()=>openPlanArchive(sc, snm)},'🗂 Versiyonlar'):'',
         canPlan?el('button',{class:'btn sm sec',title:'Bu planı başka bir ürün koduna kopyala',onclick:()=>openCopyPlan(sc, snm)},'📋 Başka Koda Kopyala'):'',
         (canPlan&&planLocked)?el('button',{class:'btn sm sec',title:'Elle-değişiklik korumasını kaldır → LeanSys çekiminde bu plan da güncellenebilir',onclick:()=>unlockPlan(sc)},'🔓 Korumayı Kaldır'):'',
+        (canPlan&&!planLocked)?el('button',{class:'btn sm sec',title:'Bu planı LeanSys çekimine karşı koru (otomatik/toplu çekim değiştirmez)',onclick:()=>planKoru(sc)},'🔒 Koru'):'',
+        canPlan?el('button',{class:'btn sm sec',title:'Bu planı şimdi LeanSys’ten çekip buradakinin üzerine yaz (koruma kalkar)',onclick:()=>planLeanSysGuncelle(sc)},'🔄 LeanSys’ten Güncelle'):'',
         canPlan?el('button',{class:'btn sm danger',onclick:()=>delPlanStock(sc)},'Bu planı sil'):el('span',{class:'pill gray'},'salt görünüm')
       )
     ));
@@ -2895,7 +2951,10 @@ async function importPlan(){
     recs.forEach((r,i)=>r.seq=i+1);
     const {error}=await sb.from('control_plan_items').insert(recs);
     if(error)throw error;
-    toast(`${items.length} kontrol maddesi yüklendi.`,'ok'); renderPlan();
+    const koru=!$('#plan_koru')||$('#plan_koru').checked;
+    if(koru) await markPlanEdited(stock,'excel');
+    else { try{ await sb.from('control_plan_locks').delete().eq('stock_code',stock); }catch(e){} }
+    toast(`${items.length} kontrol maddesi yüklendi.`+(koru?' Plan LeanSys çekiminde korunuyor.':''),'ok'); renderPlan();
   }catch(e){ toast('İçe aktarma hatası: '+esc(e.message),'err'); }
 }
 
