@@ -910,23 +910,28 @@ async function renderMalKabul(){
     el('button',{class:'btn sm',style:'flex:0',title:'LeanSys’ten GKK ölçümlerini / üretimleri tarih aralığıyla senkronla (salt okuma; eksikleri ekle ya da aralığı yeniden yaz)',onclick:()=>openLeanSysSenkron(load)},'🔁 LeanSys Senkron'),
     el('div',{class:'grow'}), mkTools, cnt)));
   const out=el('div'); root.append(out);
-  let _mkSeq=0;
-  async function load(){
+  let _mkSeq=0, _mkOff=0, _mkToplam=0;
+  const MK_SAYFA=500;   // kademeli yükleme: ilk 500, altta "500 daha" (eskiden sabit limit(500) → eski kayıtlar hiç görünmüyordu)
+  async function load(daha){
+    daha = daha===true;   // filtre onchange:load olay nesnesi geçirir → yalnız "daha fazla yükle" düğmesi true verir
     const my=++_mkSeq;   // yarış koruması: yalnız EN SON çağrı render eder (eski filtresiz tablo kalmasın)
+    if(!daha) _mkOff=0;
     if(MK_FOCUS){ fSearch.value=MK_FOCUS.stok||''; if(MK_FOCUS.tarih){fFrom.value=MK_FOCUS.tarih;fTo.value=MK_FOCUS.tarih;} fTur.value=''; fDepo.value=''; MK_FOCUS=null; }  // izlenebilirlikten odak
-    out.innerHTML='<div class="card"><div class="empty">Yükleniyor…</div></div>';
-    let q=sb.from('mal_kabul').select('*').order('tarih',{ascending:false}).limit(500);
+    if(!daha) out.innerHTML='<div class="card"><div class="empty">Yükleniyor…</div></div>';
+    let q=sb.from('mal_kabul').select('*',{count:'exact'}).order('tarih',{ascending:false}).order('rec_id',{ascending:false}).range(_mkOff,_mkOff+MK_SAYFA-1);
     const t=(fSearch.value||'').trim(); if(t){ const s=t.replace(/[,()%]/g,' ').trim(); q=q.or(`stok_kodu.ilike.%${s}%,stok_adi.ilike.%${s}%,cari_adi.ilike.%${s}%`); }
     if(fFrom.value) q=q.gte('tarih',fFrom.value);
     if(fTo.value) q=q.lte('tarih',fTo.value);
     if(fTur.value!=='') q=q.eq('iade',Number(fTur.value));
     if(fDepo.value) q=q.eq('depo',fDepo.value);
-    const {data,error}=await q;
+    const {data,error,count}=await q;
     if(my!==_mkSeq) return;   // bu çağrı bayatladı → render etme
     if(error){ out.innerHTML='<div class="card"><div class="msg err">'+esc(error.message)+'</div></div>'; return; }
-    let rows=data||[];
+    _mkToplam=count||0;
+    let rows=daha ? (_mkLastRows||[]).concat(data||[]) : (data||[]);
+    _mkOff+=(data||[]).length;
     // izlenebilirlikten gelen alış (FIFO_HAREKET) → aktif filtreye uyuyorsa ve gerçek aktarımda yoksa SENTETİK satır olarak en üste ekle
-    if(MK_ROW){ const m=MK_ROW; const term=(fSearch.value||'').trim().toLowerCase();
+    if(MK_ROW && !daha){ const m=MK_ROW; const term=(fSearch.value||'').trim().toLowerCase();
       const hitTerm=!term||[m.stok_kodu,m.stok_adi,m.cari_adi].some(x=>(x||'').toLowerCase().includes(term));
       const hitFrom=!fFrom.value||(m.tarih&&m.tarih>=fFrom.value), hitTo=!fTo.value||(m.tarih&&m.tarih<=fTo.value);
       const hitTur=fTur.value===''||Number(fTur.value)===0;
@@ -942,7 +947,7 @@ async function renderMalKabul(){
     for(let i=0;i<recIds.length;i+=200){ const {data:cr}=await sb.from('control_records').select('mal_kabul_rec_id,overall_result').in('mal_kabul_rec_id',recIds.slice(i,i+200)); (cr||[]).forEach(c=>{ const k=c.mal_kabul_rec_id; if(k==null)return; const cur=ctrlMap[k]||{n:0,ret:false,bos:0}; if(c.overall_result==null){ cur.bos++; } else { cur.n++; if(c.overall_result==='RET')cur.ret=true; } ctrlMap[k]=cur; }); }
     if(my!==_mkSeq) return;
     _mkLastRows=rows;
-    const c=$('#mkCount'); if(c)c.textContent=String(rows.length)+(rows.length>=500?'+':'');
+    const c=$('#mkCount'); if(c)c.textContent=_mkToplam>rows.length ? (rows.length+' / '+_mkToplam) : String(rows.length);
     out.innerHTML='';
     if(!rows.length){ out.append(el('div',{class:'card'},el('div',{class:'empty'},'Kayıt yok. (Önce sunucuda _malkabul_guncelle.bat çalıştır.)'))); return; }
     const card=el('div',{class:'card'}); const tb=el('table');
@@ -974,6 +979,7 @@ async function renderMalKabul(){
       el('td',{}, r.iade===1?el('span',{class:'pill ret'},'İade'):el('span',{class:'pill gray'},'Mal Kabul')),
       el('td',{}, mkCtrlCell(r)))); });
     tb.append(body); card.append(el('div',{class:'tbl-wrap'},tb)); out.append(card);
+    if(rows.length<_mkToplam) out.append(el('div',{style:'text-align:center;margin:10px 0 18px'},el('button',{class:'btn sm sec',onclick:e=>{e.target.disabled=true;e.target.textContent='Yükleniyor…';load(true);}},'⬇ '+Math.min(MK_SAYFA,_mkToplam-rows.length)+' kayıt daha yükle ('+rows.length+' / '+_mkToplam+')')));
   }
   fTur.value='0'; load();
 }
