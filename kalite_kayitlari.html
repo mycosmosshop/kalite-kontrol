@@ -200,10 +200,12 @@ const fmtTimeWall = d => d? new Date(d).toLocaleTimeString('tr-TR',{hour:'2-digi
 const commaFmt = v => (v==null||v==='')?'':String(v).replace('.',',');
 const deTr = s => String(s==null?'':s).replace(/[İıI]/g,'i').replace(/[Çç]/g,'c').replace(/[Ğğ]/g,'g').replace(/[Öö]/g,'o').replace(/[Şş]/g,'s').replace(/[Üü]/g,'u').toLowerCase();
 // Yedek: makine grup haritasında yoksa makine adındaki şube izi → operasyon kartındaki grup adlarıyla AYNI yazım
-const SUBE_ETIKET={eskisehir:'ESKISEHIR SUBESI',ankara:'ANKARA SUBESI',velikoy:'VELIKÖY SUBESI',bursa:'BURSA NON WOVEN PROSESI',adana:'ADANA SUBESI',cerkezkoy:'ÇERKEZKÖY TEKNIK'};
+const SUBE_ETIKET={eskisehir:'ESKISEHIR SUBESI',ankara:'ANKARA SUBESI',velikoy:'VELIKÖY SUBESI',hendek:'HENDEK SUBESI',bursa:'BURSA NON WOVEN PROSESI',adana:'ADANA SUBESI',cerkezkoy:'ÇERKEZKÖY TEKNIK'};
 // Bölüm: makine kodu → makine_grup (ERP operasyon kartı: üretim yeri makine_grup sütunundadır)
 let GROUP = {};
-function bolum(p){ if(!p) return ''; const g=GROUP[String(p.machine_code||'').trim()]; if(g) return g; const m=deTr(p.machine_name).match(/eskisehir|ankara|velikoy|bursa|adana|cerkezkoy/); return m?SUBE_ETIKET[m[0]]:''; }
+function bolum(p){ if(!p) return ''; const g=GROUP[String(p.machine_code||'').trim()]; if(g) return g;
+  const rs=p.raw&&p.raw.sube; if(rs) return SUBE_ETIKET[rs]||(rs.toUpperCase()+' SUBESI');   // LeanSys iş emri şubesi (senkron yazar)
+  const m=deTr(p.machine_name).match(/eskisehir|ankara|velikoy|bursa|adana|cerkezkoy/); return m?SUBE_ETIKET[m[0]]:''; }
 
 // ── oturum ───────────────────────────────────────────────────────────────
 let ME=null, BOOTED=false;
@@ -228,7 +230,7 @@ const PROD={};   // production_id → productions satırı
 let SAT=[];      // rows.map(satir) önbelleği — filtre/sayfa/seçim değişiminde yeniden hesaplanmaz
 // Listede gereken sütunlar. vals (ölçüm JSON'u) satır başına KB'larca: binlerce kayıtta MB'lar → yalnız Ölçümler açılınca, tek kayıt için çekilir.
 const COLS='id,production_id,stock_code,stock_name,stage,shift,checked_at,overall_result,operator,mal_kabul_rec_id,giris_cari,giris_irsaliye,giris_miktar,giris_birim';
-const PCOLS='id,customer,stock_code,stock_name,machine_code,machine_name,start_time,end_time,quantity,unit,shift,work_order';
+const PCOLS='id,customer,stock_code,stock_name,machine_code,machine_name,start_time,end_time,quantity,unit,shift,work_order,raw';
 
 // Supabase tek yanıtta en çok 1000 satır verir (PostgREST max-rows) — limit(3000) yazılsa da 1000'de keser;
 // tarih artan sıralı listede EN YENİ kayıtlar düşer (700.0.570-A vakası: yeni üretilenler görünmedi).

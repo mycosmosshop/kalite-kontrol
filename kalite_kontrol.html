@@ -1118,23 +1118,70 @@ function openLeanSysSenkron(onDone,ilkTur){
     radio('lss_mod','uzerine','Aralığı sil ve LeanSys’ten yeniden yaz'+(isAdmin?'':' (yalnız admin)'),false,v=>mod=v,!isAdmin));
   m.append(
     el('label',{class:'lab'},'Veri'),
-    radio('lss_tur','gkk','Giriş kalite kontrol ölçümleri (GKK)',tur==='gkk',v=>{tur=v;gkkBox.style.display='';}),
-    radio('lss_tur','uk','Vileda üretim kontrolleri — seri başı / proses / son kontrol',tur==='uk',v=>{tur=v;gkkBox.style.display='';}),
-    radio('lss_tur','uretim','Üretimler',tur==='uretim',v=>{tur=v;gkkBox.style.display='none';}),
+    radio('lss_tur','gkk','Giriş kalite kontrol ölçümleri (GKK)',tur==='gkk',v=>{tur=v;gkkBox.style.display='';ukBox.style.display='none';}),
+    radio('lss_tur','uk','Üretim kontrolleri — seri başı / proses / son (seçili gruplar)',tur==='uk',v=>{tur=v;gkkBox.style.display='';ukBox.style.display='';}),
+    radio('lss_tur','uretim','Üretimler',tur==='uretim',v=>{tur=v;gkkBox.style.display='none';ukBox.style.display='none';}),
     el('div',{style:'display:flex;gap:12px;margin-top:8px'},
       el('div',{class:'field'},el('label',{class:'lab'},'Başlangıç (irsaliye / üretim tarihi)'),fFrom),
       el('div',{class:'field'},el('label',{class:'lab'},'Bitiş'),fTo)),
     gkkBox);
   if(tur==='uretim') gkkBox.style.display='none';
+  // ÜRETİM KONTROLÜ KAPSAM GRUPLARI (ajan: veri\_uk_secim.json) — kod grubu / müşteri / ürün adı; grup başına "12:00 otomatik"
+  let UKG=[]; const ukSec=new Set();
+  const ukListe=el('div',{style:'border:1px solid var(--line);border-radius:8px;max-height:200px;overflow:auto'},el('div',{class:'empty',style:'padding:8px'},'Gruplar yükleniyor…'));
+  const virg=a=>(a||[]).join(', ')||'—';
+  function ukCiz(){
+    ukListe.innerHTML='';
+    if(!UKG.length){ ukListe.append(el('div',{class:'empty',style:'padding:8px'},'Grup yok — aşağıdan ekle.')); return; }
+    UKG.forEach((g,i)=>{
+      const sec=el('input',{type:'checkbox',checked:ukSec.has(g.ad),title:'Bu çekimde kullan',onchange:e=>{ e.target.checked?ukSec.add(g.ad):ukSec.delete(g.ad); }});
+      const oto=el('input',{type:'checkbox',checked:!!g.oto,onchange:async e=>{ g.oto=e.target.checked; await ukKaydet(); }});
+      ukListe.append(el('div',{style:'display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:13px'},
+        sec, el('b',{style:'min-width:90px'},g.ad),
+        el('span',{style:'flex:1;min-width:180px;color:var(--muted);font-size:12px'},'kod: '+virg(g.kod)+' · müşteri: '+virg(g.musteri)+' · ürün adında: '+virg(g.isim)),
+        el('label',{style:'display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap'},oto,'12:00 otomatik'),
+        el('button',{class:'btn sm danger',style:'flex:0',onclick:async()=>{ if(!confirm('"'+g.ad+'" grubu silinsin mi? (Çekilmiş kayıtlar silinmez.)')) return; UKG.splice(i,1); ukSec.delete(g.ad); await ukKaydet(); }},'Sil')));
+    });
+  }
+  async function ukKaydet(){
+    try{ const r=await fetch('http://127.0.0.1:17777/uksecim?kaydet='+encodeURIComponent(JSON.stringify({gruplar:UKG})),{mode:'cors'}); const j=await r.json();
+      if(j.ok===false){ toast('Kaydedilemedi: '+esc(j.error||'?'),'err'); return; } UKG=j.gruplar||[]; ukCiz(); toast('Gruplar kaydedildi.','ok'); }
+    catch(e){ toast('LeanSys ajanı kapalı (LeanSys_Agent çalışmalı).','err'); }
+  }
+  (async()=>{ try{ const r=await fetch('http://127.0.0.1:17777/uksecim',{mode:'cors'}); const j=await r.json(); UKG=j.gruplar||[]; UKG.forEach(g=>ukSec.add(g.ad)); ukCiz(); }
+    catch(e){ ukListe.innerHTML=''; ukListe.append(el('div',{class:'empty',style:'padding:8px'},'LeanSys ajanı kapalı — gruplar okunamadı.')); } })();
+  const yAd=el('input',{class:'inp',placeholder:'örn. Mercedes'}), yKod=el('input',{class:'inp',placeholder:'örn. 140.0., 191.0.'}),
+        yMus=el('input',{class:'inp',placeholder:'örn. MERCEDES'}), yIsim=el('input',{class:'inp',placeholder:'örn. VILEDA'}), yOto=el('input',{type:'checkbox'});
+  const parcala=v=>String(v||'').split(',').map(x=>x.trim()).filter(Boolean);
+  const ukBox=el('div',{style:'margin-top:8px'},
+    el('label',{class:'lab'},'Kapsam grupları — işaretliler bu çekimde kullanılır (kod grubu, müşteri ya da ürün adı; biri tutan üretim alınır)'),
+    ukListe,
+    el('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:8px'},
+      el('div',{class:'field'},el('label',{class:'lab'},'Grup adı'),yAd),
+      el('div',{class:'field'},el('label',{class:'lab'},'Stok kodu ile başlayan (virgülle)'),yKod),
+      el('div',{class:'field'},el('label',{class:'lab'},'Müşteri adında geçen (virgülle)'),yMus),
+      el('div',{class:'field'},el('label',{class:'lab'},'Ürün adında geçen (virgülle)'),yIsim)),
+    el('div',{style:'display:flex;align-items:center;gap:12px;margin-top:6px'},
+      el('label',{style:'display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px'},yOto,'12:00’de otomatik çek'),
+      el('button',{class:'btn sm',style:'flex:0',onclick:async()=>{
+        const ad=yAd.value.trim().replace(/,/g,' '); const g={ad,kod:parcala(yKod.value),musteri:parcala(yMus.value),isim:parcala(yIsim.value),oto:yOto.checked};
+        if(!ad){ toast('Grup adı yaz.','err'); return; }
+        if(!g.kod.length&&!g.musteri.length&&!g.isim.length){ toast('Kod grubu, müşteri ya da ürün adından en az birini yaz.','err'); return; }
+        if(UKG.some(x=>x.ad===ad)){ toast('Bu adda grup var.','err'); return; }
+        UKG.push(g); ukSec.add(ad); await ukKaydet(); yAd.value=yKod.value=yMus.value=yIsim.value=''; yOto.checked=false; }},'➕ Grup ekle')));
+  if(tur!=='uk') ukBox.style.display='none';
+  m.append(ukBox);
   const status=el('div',{style:'margin-top:10px;font-size:13px;white-space:pre-wrap'});
   function url(kuru){
     const q=['from='+fFrom.value,'to='+fTo.value]; if(kuru)q.push('kuru=1');
     if(tur!=='uretim'){ q.push('sube='+seciliSube().join(','),'mod='+mod); }
+    if(tur==='uk') q.push('grup='+encodeURIComponent([...ukSec].join(',')));
     return 'http://127.0.0.1:17777/'+({gkk:'refreshgkk',uk:'refreshuk'}[tur]||'refreshuretim')+'?'+q.join('&');
   }
   async function cagir(kuru){
     if(!fFrom.value||!fTo.value){ toast('Tarih aralığı seç.','err'); return null; }
     if(tur!=='uretim'&&!seciliSube().length){ toast('En az bir lokasyon seç.','err'); return null; }
+    if(tur==='uk'&&!ukSec.size){ toast('En az bir kapsam grubu işaretle.','err'); return null; }
     status.textContent=kuru?'Önizleniyor… (LeanSys okunuyor)':'Çalışıyor… (LeanSys okunuyor, web ERP’ye yazılıyor)';
     try{ const r=await fetch(url(kuru),{mode:'cors'}); const j=await r.json();
       if(!j.ok){ status.textContent='Hata: '+(j.error||'?'); return null; } status.textContent=j.ozet||'Tamam'; return j.ozet||'';
@@ -1146,7 +1193,7 @@ function openLeanSysSenkron(onDone,ilkTur){
     try{
       if(tur!=='uretim'&&mod==='uzerine'){
         const on=await cagir(true); if(on==null) return;
-        if(!confirm((tur==='uk'?'Seçili aralıktaki Vileda üretimlerinin web ERP seri başı / proses / son kontrol kayıtları SİLİNİP':'Seçili aralıktaki mal kabullerin web ERP giriş kalite kayıtları SİLİNİP')+' LeanSys’ten yeniden yazılacak (elle yapılan düzeltmeler dahil).\n\n'+on+'\n\nDevam?')) { status.textContent='İptal edildi.'; return; }
+        if(!confirm((tur==='uk'?'Seçili aralıktaki, seçili gruplara giren üretimlerin web ERP seri başı / proses / son kontrol kayıtları SİLİNİP':'Seçili aralıktaki mal kabullerin web ERP giriş kalite kayıtları SİLİNİP')+' LeanSys’ten yeniden yazılacak (elle yapılan düzeltmeler dahil).\n\n'+on+'\n\nDevam?')) { status.textContent='İptal edildi.'; return; }
       }
       const s=await cagir(false); if(s!=null){ toast('LeanSys senkron tamam.','ok'); try{ onDone&&onDone(); }catch(e){} try{ loadControlCounts(); }catch(e){} }
     } finally { bOn.disabled=bGo.disabled=false; }
@@ -1155,15 +1202,24 @@ function openLeanSysSenkron(onDone,ilkTur){
   const otoChk=el('input',{type:'checkbox',disabled:true,style:'margin-right:8px'});
   const otoTxt=el('span',{},'Otomatik çekme — durum alınıyor…');
   const otoSon=el('div',{style:'font-size:12px;color:var(--muted);margin-top:4px;white-space:pre-wrap'});
+  // veri başına ayrı anahtar (genel anahtar açıkken geçerli)
+  const TIPLER=[['uretim','Üretimler (son 3 gün)'],['malkabul','Mal kabul (son 30 gün)'],['gkk','GKK ölçümleri (son 14 gün)'],['uk','Üretim kontrolleri — “12:00 otomatik” işaretli gruplar (son 14 gün)']]
+    .map(([k,ad])=>({k,ad,cb:el('input',{type:'checkbox',disabled:true,style:'margin-right:6px'})}));
+  TIPLER.forEach(t=>{ t.cb.onchange=()=>{ TIPLER.forEach(x=>x.cb.disabled=true); otoDurum('?tip='+t.k+'&durum='+(t.cb.checked?'ac':'kapat'),t.ad); }; });
+  const otoTip=el('div',{style:'display:flex;flex-direction:column;gap:2px;margin:6px 0 0 26px;font-size:13px'},
+    ...TIPLER.map(t=>el('label',{style:'display:flex;align-items:center;cursor:pointer'},t.cb,t.ad)));
   const oto=el('div',{style:'margin-top:14px;padding-top:10px;border-top:1px solid var(--border,#ddd)'},
-    el('label',{style:'display:flex;align-items:center;cursor:pointer;font-weight:600'},otoChk,otoTxt),otoSon);
-  async function otoDurum(q){
+    el('label',{style:'display:flex;align-items:center;cursor:pointer;font-weight:600'},otoChk,otoTxt),otoTip,otoSon);
+  async function otoDurum(q,tipAd){
     try{ const r=await fetch('http://127.0.0.1:17777/otomatiksenkron'+(q||''),{mode:'cors'}); const j=await r.json();
       otoChk.disabled=false; otoChk.checked=!!j.acik;
-      otoTxt.textContent='Otomatik çekme (her gün '+(j.saat||'12:00')+', üretim son 3 gün + GKK ve Vileda üretim kontrolleri son 14 gün, eksikleri ekle): '+(j.acik?'AÇIK':'KAPALI');
+      otoTxt.textContent='Otomatik çekme (her gün '+(j.saat||'12:00')+', eksikleri ekle): '+(j.acik?'AÇIK':'KAPALI — hiçbiri çekilmez');
+      const tp=j.tipler||{}; TIPLER.forEach(t=>{ t.cb.checked=tp[t.k]!==false; t.cb.disabled=!j.acik; });
+      otoTip.style.opacity=j.acik?'1':'.5';
       otoSon.textContent=j.son?('Son çalışma: '+j.son):'Henüz otomatik çalışmadı.';
-      if(q) toast('Otomatik çekme '+(j.acik?'açıldı':'kapatıldı')+'.','ok');
-    }catch(e){ otoChk.disabled=true; otoTxt.textContent='Otomatik çekme: LeanSys ajanı kapalı, durum alınamadı.'; }
+      if(q&&tipAd){ const t=TIPLER.find(x=>x.ad===tipAd); toast(tipAd+' otomatik çekme '+(t&&t.cb.checked?'açıldı':'kapatıldı')+'.','ok'); }
+      else if(q) toast('Otomatik çekme '+(j.acik?'açıldı':'kapatıldı')+'.','ok');
+    }catch(e){ otoChk.disabled=true; TIPLER.forEach(t=>t.cb.disabled=true); otoTxt.textContent='Otomatik çekme: LeanSys ajanı kapalı, durum alınamadı.'; }
   }
   otoChk.onchange=()=>{ otoChk.disabled=true; otoDurum('?durum='+(otoChk.checked?'ac':'kapat')); };
   otoDurum();
@@ -1494,7 +1550,7 @@ async function renderUretimler(){
           PROFILE.is_admin?el('button',{class:'btn sm danger',onclick:()=>{closeAutozones();deleteAllProds();}},'🧨 TÜMÜNÜ Sil (bütün üretimler)'):''
         )
       ):'',
-      el('button',{class:'btn sm sec',style:'flex:0',title:'LeanSys’ten Vileda seri başı / proses / son kontrollerini çek (salt okuma)',onclick:()=>openLeanSysSenkron(renderUretimler,'uk')},'🔁 LeanSys Senkron'),
+      el('button',{class:'btn sm sec',style:'flex:0',title:'LeanSys’ten seri başı / proses / son kontrollerini seçili gruplar için çek (salt okuma)',onclick:()=>openLeanSysSenkron(renderUretimler,'uk')},'🔁 LeanSys Senkron'),
       el('input',{class:'inp',id:'prodSearch',placeholder:'🔍 ara…',style:'max-width:220px',oninput:filterProdRows}),
       (()=>{ const s=el('select',{class:'inp',id:'prodCtrlSel',style:'max-width:170px;flex:0',title:'Kontrolü olan / olmayan üretimleri filtrele',onchange:e=>{_ctrlFilter=e.target.value;filterProdRows();}});
         [['all','Kontrol: Tümü'],['dolu','Kontrolü olan (dolu)'],['bos','Kontrolü olmayan (boş)'],['onlysb','Yalnız SB (proses/son yok)'],['noson','SON eksik (kontrol var, son yok)']].forEach(([v,t])=>{ const o=el('option',{value:v},t); if(v===_ctrlFilter)o.selected=true; s.append(o); }); return s; })(),
@@ -4215,6 +4271,7 @@ let MK_FOCUS=null;     // izlenebilirlikten mal kabul'a odak {stok,tarih}
 let MK_ROW=null;       // izlenebilirlikten gelen alış (FIFO_HAREKET) → Mal Kabul tablosuna sentetik satır {tarih,stok_kodu,...}
 // kayıt durumu: ölçüm girilmemişse 'empty', RET ise 'ret', değilse 'ok'
 function recStatus(r){
+  if(!('vals' in r)) return r.overall_result==null ? 'empty' : (r.overall_result==='RET'?'ret':'ok');   // liste (vals'siz) görünümü
   const vals=r.vals||[];
   const hasAny=vals.some(v=>(v.samples||[]).some(s=> (s.value!=null&&s.value!=='') || s.ok===true || s.ok===false ));
   if(!vals.length || !hasAny) return 'empty';
@@ -5868,13 +5925,25 @@ async function renderStokKartlari(root){
   load(true);
 }
 
+// Kontrol Kayıtları listesi: ölçüm içeriği (vals, kayıt başı ~3 KB) listede çekilmez → Aç/Excel'de istenir.
+const KAYIT_LCOLS='id,production_id,stock_code,stock_name,machine_code,work_order,stage,checked_at,operator,shift,overall_result,note,created_by,created_at,mal_kabul_rec_id,giris_cari,giris_irsaliye,giris_miktar,giris_birim,giris_parti';
+let _kayitTok=0, _aramaDeb=null;
+async function kayitTam(list){   // vals'i olmayan kayıtlara vals ekle (yerinde)
+  const ids=list.filter(r=>!('vals' in r)).map(r=>r.id); if(!ids.length) return list;
+  const by={}; list.forEach(r=>by[r.id]=r);
+  const parca=[]; for(let i=0;i<ids.length;i+=200) parca.push(sb.from('control_records').select('id,vals').in('id',ids.slice(i,i+200)));
+  (await Promise.all(parca)).forEach(({data})=>(data||[]).forEach(d=>{ if(by[d.id]) by[d.id].vals=d.vals; }));
+  return list;
+}
+async function kayitAc(r,pr){ await kayitTam([r]); editRecord(r,pr); }
 async function renderKayitlar(){
+  const tok=++_kayitTok;
   const root=$('#tab-kayitlar');
   root.innerHTML='<div class="card"><div class="empty">Yükleniyor…</div></div>';
   // kayıtlar (aşamaya göre) + üretim bilgileri (cari, başlama/bitiş, miktar, makine adı)
   // Her sayfa için TAZE sorgu (builder'a iki kez .range() verilemez). ORDER BY benzersiz olmalı,
   // yoksa sayfalar arasında satır kaybolur.
-  const mkQ=()=>{ let q=sb.from('control_records').select('*').eq('stage',KAYIT_STAGE)
+  const mkQ=()=>{ let q=sb.from('control_records').select(KAYIT_LCOLS).eq('stage',KAYIT_STAGE)
       .order('checked_at',{ascending:false}).order('id',{ascending:false});
     if(KAYIT_PROD) q=q.eq('production_id',KAYIT_PROD);
     if(KAYIT_PRODS&&KAYIT_PRODS.length) q=q.in('production_id',KAYIT_PRODS);   // izlenebilirlik: bir op'un tüm üretimleri
@@ -5885,34 +5954,38 @@ async function renderKayitlar(){
     if(KAYIT_FILT.end) q=q.lte('checked_at',KAYIT_FILT.end+'T23:59:59');
     return q; };
   const KAYIT_MAX=6000;                     // ponytail: sabit tavan; daha fazlası gerekirse tarih/şube ile daralt
+  const KAYIT_ILK=300;                      // ilk görünen sayfa; kalanı arkada 1000'erlik eklenir
+  // stok kodu/şube listesi (tüm üretimler) ilk açılışta paralel başlar, listeyi bekletmez
+  const kodP=_kayitKodCache?null:(async()=>{ const acc=[];
+    for(let f=0;;f+=1000){ const {data,error}=await sb.from('productions').select('stock_code,machine_code').order('id').range(f,f+999);
+      if(error)break; acc.push(...(data||[])); if(!data||data.length<1000)break; }
+    _kayitKodCache=acc; })();
   let recs=[], kesildi=false;
-  for(let f=0; f<KAYIT_MAX; f+=1000){
-    const {data,error}=await mkQ().range(f,f+999);
-    if(error)break; recs.push(...(data||[]));
-    if(!data||data.length<1000)break;
-    if(f+1000>=KAYIT_MAX) kesildi=true;
-  }
+  { const {data}=await mkQ().range(0,KAYIT_ILK-1); recs=data||[]; }
+  const devamVar = recs.length===KAYIT_ILK;
   // İZLENEBİLİRLİK GİRİŞ KALİTE: irsaliye filtresi 0 sonuç verdiyse (trace FIFO irsaliyesi ≠ kayıt giriş irsaliyesi olabilir) → YALNIZ STOK ile tekrar dene, boş kalmasin
   if(!recs.length && KAYIT_IRS && KAYIT_STAGE==='giris' && KAYIT_FILT.stock){
-    let q2=sb.from('control_records').select('*').eq('stage','giris').eq('stock_code',KAYIT_FILT.stock).order('checked_at',{ascending:false}).limit(2000);
+    let q2=sb.from('control_records').select(KAYIT_LCOLS).eq('stage','giris').eq('stock_code',KAYIT_FILT.stock).order('checked_at',{ascending:false}).limit(2000);
     if(KAYIT_FILT.start) q2=q2.gte('checked_at',KAYIT_FILT.start); if(KAYIT_FILT.end) q2=q2.lte('checked_at',KAYIT_FILT.end+'T23:59:59');
     const {data:r2}=await q2; if(r2&&r2.length){ recs=r2; KAYIT_IRS=null; }
   }
   // ÜRETİM EŞLEME (pmap): productions 1000+ satır olduğundan TÜMÜNÜ çekmek Supabase'in 1000-satır
   // limitine takılıp gösterilen kayıtların çoğunu eşleşmesiz (Cari/Makine/Üretim Mik. BOŞ) bırakıyordu.
   // Çözüm: yalnız GÖRÜNTÜLENEN kayıtların production_id'leri için hedefli çek (parça parça).
-  const pmap={};
-  const _pids=[...new Set(recs.map(r=>r.production_id).filter(x=>x!=null))];
-  for(let i=0;i<_pids.length;i+=200){
-    const {data:_pc}=await sb.from('productions').select('id,customer,start_time,end_time,quantity,unit,machine_name,machine_code,shift,stock_code,stock_name,prod_date,work_order,op_no,operator').in('id',_pids.slice(i,i+200));
-    (_pc||[]).forEach(p=>pmap[p.id]=p);
+  const pmap={}, mkTarih={};
+  async function ekBilgi(list){   // üretim eşleme + giriş irsaliye tarihi — parçalar PARALEL
+    const is=[];
+    const pids=[...new Set(list.map(r=>r.production_id).filter(x=>x!=null&&!pmap[x]))];
+    for(let i=0;i<pids.length;i+=200) is.push(sb.from('productions').select('id,customer,start_time,end_time,quantity,unit,machine_name,machine_code,shift,stock_code,stock_name,prod_date,work_order,op_no,operator').in('id',pids.slice(i,i+200))
+      .then(({data})=>(data||[]).forEach(p=>pmap[p.id]=p)));
+    // Giriş kayıtları: İrsaliye Tarihi mal_kabul'dan (checked_at artık kontrol anı olabilir, irsaliye günü değil)
+    if(KAYIT_STAGE==='giris'){ const ids=[...new Set(list.map(r=>r.mal_kabul_rec_id).filter(x=>x!=null&&!mkTarih[x]))];
+      for(let i=0;i<ids.length;i+=300) is.push(sb.from('mal_kabul').select('rec_id,tarih').in('rec_id',ids.slice(i,i+300))
+        .then(({data})=>(data||[]).forEach(m=>{ if(m.tarih) mkTarih[m.rec_id]=String(m.tarih).slice(0,10); }))); }
+    await Promise.all(is);
   }
-  // Giriş kayıtları: İrsaliye Tarihi mal_kabul'dan (checked_at artık kontrol anı olabilir, irsaliye günü değil)
-  const mkTarih={};
-  if(KAYIT_STAGE==='giris'){
-    const ids=[...new Set(recs.map(r=>r.mal_kabul_rec_id).filter(x=>x!=null))];
-    for(let i=0;i<ids.length;i+=300){ const {data}=await sb.from('mal_kabul').select('rec_id,tarih').in('rec_id',ids.slice(i,i+300)); (data||[]).forEach(m=>{ if(m.tarih) mkTarih[m.rec_id]=String(m.tarih).slice(0,10); }); }
-  }
+  await ekBilgi(recs);
+  if(tok!==_kayitTok) return;   // bu arada filtre değişti → yeni çizim kazanır
   root.innerHTML='';
   // aşama alt sekmeleri (+ 📄 Stok Dokümanları)
   root.append(kayitTabRow());
@@ -5925,14 +5998,10 @@ async function renderKayitlar(){
     ));
   }
   // filtreler — stok kodu artık DROPDOWN (anında filtreler, kod bazlı)
-  if(!_kayitKodCache){   // TÜM üretimlerden (sayfalı) kod+makine — eskiden 1000 satırla sınırlıydı, kodların çoğu listede yoktu
-    const acc=[];
-    for(let f=0;;f+=1000){ const {data,error}=await sb.from('productions').select('stock_code,machine_code').order('id').range(f,f+999);
-      if(error)break; acc.push(...(data||[])); if(!data||data.length<1000)break; }
-    _kayitKodCache=acc;
-  }
-  const grupSet=[...new Set(_kayitKodCache.map(p=>machineGroupOf(p.machine_code)).filter(Boolean))].sort();
-  const stocks=[...new Set(_kayitKodCache
+  // TÜM üretimlerden kod+makine (kodP) — hazır değilse filtreler sonra dolar
+  const _kc=_kayitKodCache||[];
+  const grupSet=[...new Set([..._kc.map(p=>machineGroupOf(p.machine_code)),KAYIT_FILT.group].filter(Boolean))].sort();
+  let stocks=[...new Set(_kc
       .filter(p=>!KAYIT_FILT.group||machineGroupOf(p.machine_code)===KAYIT_FILT.group)
       .map(p=>p.stock_code).filter(Boolean))].sort();
   // ŞUBE (makine grubu) filtresi
@@ -5943,10 +6012,13 @@ async function renderKayitlar(){
   const dl=el('datalist',{id:'kayitStokList'}); stocks.forEach(s=>dl.append(el('option',{value:s})));
   const stockSel=el('input',{class:'inp',style:'min-width:170px',list:'kayitStokList',placeholder:'🔍 kod yaz/seç ('+stocks.length+')',value:KAYIT_FILT.stock||'',
     onchange:e=>{ const v=e.target.value.trim();
-      if(v && !stocks.includes(v)){ const h=stocks.filter(x=>x.includes(v));
+      if(v && stocks.length && !stocks.includes(v)){ const h=stocks.filter(x=>x.includes(v));
         if(h.length===1) e.target.value=h[0];
         else if(!h.length){ toast('Bu kodda üretim yok: '+esc(v),'err'); return; } }
       KAYIT_FILT.stock=e.target.value.trim(); renderKayitlar(); }});
+  const statB=el('b',{},String(recs.length)+(devamVar?'+':''));
+  const statYuk=el('span',{style:'font-size:11px;color:var(--muted)'},devamVar?'yükleniyor…':'');
+  const aramaBilgi=el('span',{style:'font-size:11px;color:var(--muted)'},'');
   const filt=el('div',{class:'card'},
     el('div',{class:'toolbar'},
       el('div',{class:'field',style:'flex:0'},el('label',{class:'lab'},'Başlangıç'),el('input',{type:'date',class:'inp',value:KAYIT_FILT.start,onchange:e=>{KAYIT_FILT.start=e.target.value;clearTimeout(_kayitDeb);_kayitDeb=setTimeout(renderKayitlar,800);}})),
@@ -5955,15 +6027,19 @@ async function renderKayitlar(){
       el('div',{class:'field',style:'flex:0'},el('label',{class:'lab'},'Stok Kodu'),stockSel,dl),
       el('button',{class:'btn sm sec',style:'flex:0',onclick:()=>{KAYIT_FILT={start:'',end:'',stock:'',group:''};KAYIT_IRS=null;KAYIT_PROD=null;KAYIT_PRODS=null;renderKayitlar();}},'Temizle'),
       el('div',{class:'grow'}),
-      el('div',{class:'stat'},el('b',{},String(recs.length)),el('span',{},STAGES[KAYIT_STAGE])),
-      el('button',{class:'btn sm',style:'flex:0',onclick:()=>exportRecords(recs)},'⬇ Excel'),
-      el('input',{class:'inp',id:'recSearch',placeholder:'🔍 ara…',style:'max-width:200px',oninput:e=>{
-        const s=e.target.value.toLowerCase();
-        document.querySelectorAll('#recBody tr').forEach(tr=>tr.style.display=(!s||(tr.dataset.s||'').includes(s))?'':'none');
-      }})
+      el('div',{class:'stat'},statB,el('span',{},STAGES[KAYIT_STAGE]),statYuk,aramaBilgi),
+      el('button',{class:'btn sm',style:'flex:0',onclick:async e=>{ const b=e.currentTarget; b.disabled=true;
+        try{ const liste=(($('#recSearch')||{}).value||'').trim()&&aramaSonuc?aramaSonuc:recs; await kayitTam(liste); exportRecords(liste); } finally{ b.disabled=false; } }},'⬇ Excel'),
+      el('input',{class:'inp',id:'recSearch',placeholder:'🔍 ara (tüm kayıtlar)…',style:'max-width:220px',oninput:e=>{
+        clearTimeout(_aramaDeb); const v=e.target.value; _aramaDeb=setTimeout(()=>sunucuAra(v),400); }})
     )
   );
   root.append(filt);
+  if(kodP) kodP.then(()=>{ if(tok!==_kayitTok) return; const kc=_kayitKodCache||[];
+    [...new Set(kc.map(p=>machineGroupOf(p.machine_code)).filter(Boolean))].sort().forEach(g=>{ if(![...grupSel.options].some(o=>o.value===g)) grupSel.append(el('option',{value:g},g)); });
+    stocks=[...new Set(kc.filter(p=>!KAYIT_FILT.group||machineGroupOf(p.machine_code)===KAYIT_FILT.group).map(p=>p.stock_code).filter(Boolean))].sort();
+    dl.innerHTML=''; stocks.forEach(x=>dl.append(el('option',{value:x}))); stockSel.placeholder='🔍 kod yaz/seç ('+stocks.length+')'; });
+  const uyari=el('div'); root.append(uyari);
   if(kesildi) root.append(el('div',{class:'msg err',html:'⚠ En yeni <b>'+recs.length+'</b> kayıt gösteriliyor (tavan). Tümü için <b>tarih aralığı</b>, <b>şube</b> ya da <b>stok kodu</b> ile daralt.'}));
   // İZLENEBİLİRLİKTEN GİRİŞ KALİTE: odaklı malzemenin GERÇEK LeanSys giriş kontrolü (kontrol planı yoksa 'kontrol planı yok')
   if(KAYIT_STAGE==='giris' && KAYIT_GK_FOCUS){
@@ -5996,11 +6072,11 @@ async function renderKayitlar(){
   tb.append(el('thead',{},el('tr',{},...heads.map(h=>el('th',{},h)))));
   const body=el('tbody',{id:'recBody'});
   if(!recs.length)body.append(el('tr',{},el('td',{colspan:heads.length},el('div',{class:'empty'},`Bu aşamada (${STAGES[KAYIT_STAGE]}) kayıt yok.`))));
-  recs.forEach(r=>{
+  function satir(r){
     const pr=pmap[r.production_id]||{};
     const sonucTd=el('td',{},el('span',{class:'pill '+(r.overall_result==='RET'?'ret':'ok')},r.overall_result||'—'));
     const actTd=el('td',{style:'white-space:nowrap',onclick:e=>e.stopPropagation()},
-      el('button',{class:'btn sm',onclick:()=>editRecord(r,pr)},'Aç'),
+      el('button',{class:'btn sm',onclick:()=>kayitAc(r,pr)},'Aç'),
       (can('delete')||r.created_by===(ME&&ME.id))?el('button',{class:'btn sm danger',style:'margin-left:6px',onclick:()=>delRecord(r.id)},'Sil'):'');
     const nameTd=el('td',{style:'font-size:11px;white-space:nowrap',title:r.stock_name||''},(r.stock_name||'').slice(0,40));
     const vardiya=String((r.checked_at?shiftForTime(r.checked_at):null)??r.shift??pr.shift??'');
@@ -6033,9 +6109,57 @@ async function renderKayitlar(){
     ];
     const ds = (isGiris ? `${r.stock_code} ${r.stock_name} ${r.giris_cari||''} ${r.giris_irsaliye||r.work_order||''}`
                         : `${r.stock_code} ${r.stock_name} ${r.machine_code} ${pr.customer||''} ${r.work_order||''}`).toLowerCase();
-    body.append(el('tr',{style:'cursor:pointer','data-s':ds,onclick:()=>editRecord(r,pr)},...cells));
-  });
-  tb.append(body); root.append(el('div',{class:'card'},el('div',{class:'tbl-wrap'},tb)));
+    return el('tr',{style:'cursor:pointer','data-s':ds,onclick:()=>kayitAc(r,pr)},...cells);
+  }
+  recs.forEach(r=>body.append(satir(r)));
+  const aramaBody=el('tbody',{style:'display:none'});
+  tb.append(body,aramaBody); root.append(el('div',{class:'card'},el('div',{class:'tbl-wrap'},tb)));
+  // ARAMA: tarih/şube/stok filtreleriyle birlikte sunucuda arar (yüklenmemiş kayıtlar dahil)
+  let aramaTok=0;
+  async function sunucuAra(v){
+    const my=++aramaTok;
+    const q=String(v||'').trim().replace(/[,()*%"\\]/g,' ').replace(/\s+/g,' ').trim();
+    if(!q){ aramaBody.style.display='none'; body.style.display=''; statB.textContent=String(recs.length)+(statYuk.textContent?'+':''); aramaBilgi.textContent=''; return; }
+    aramaBilgi.textContent='aranıyor…';
+    const pat='*'+q+'*';
+    let ors=['stock_code','stock_name','machine_code','work_order','operator','giris_cari','giris_irsaliye'].map(c=>c+'.ilike."'+pat+'"');
+    if(!isGiris){ try{ const {data:pc}=await sb.from('productions').select('id').ilike('customer','%'+q+'%').limit(500);
+      if(pc&&pc.length) ors.push('production_id.in.('+pc.map(x=>x.id).join(',')+')'); }catch(e){} }
+    const bulunan=[];
+    for(let f=0; f<KAYIT_MAX; f+=1000){
+      const {data,error}=await mkQ().or(ors.join(',')).range(f,f+999);
+      if(my!==aramaTok||tok!==_kayitTok) return;
+      if(error){ aramaBilgi.textContent='arama hatası'; return; }
+      bulunan.push(...(data||[])); if(!data||data.length<1000) break;
+    }
+    await ekBilgi(bulunan); if(my!==aramaTok||tok!==_kayitTok) return;
+    aramaBody.innerHTML='';
+    if(!bulunan.length) aramaBody.append(el('tr',{},el('td',{colspan:heads.length},el('div',{class:'empty'},'Aramaya uyan kayıt yok.'))));
+    bulunan.forEach(r=>aramaBody.append(satir(r)));
+    body.style.display='none'; aramaBody.style.display='';
+    statB.textContent=String(bulunan.length);
+    aramaBilgi.textContent=bulunan.length>=KAYIT_MAX?'(ilk '+KAYIT_MAX+' sonuç)':'bulundu';
+    aramaSonuc=bulunan;
+  }
+  let aramaSonuc=null;
+  // KADEMELİ: kalan kayıtlar arkada 1000'erlik gelir, tabloya eklenir (filtre değişince durur)
+  if(devamVar) (async()=>{
+    for(let f=KAYIT_ILK; f<KAYIT_MAX; f+=1000){
+      const son=Math.min(f+999,KAYIT_MAX-1);
+      const {data,error}=await mkQ().range(f,son);
+      if(tok!==_kayitTok) return;
+      if(error||!data){ statYuk.textContent='(yarıda kaldı)'; return; }
+      await ekBilgi(data); if(tok!==_kayitTok) return;
+      recs.push(...data);
+      data.forEach(r=>body.append(satir(r)));
+      const aramada=!!(($('#recSearch')||{}).value||'').trim();
+      if(!aramada) statB.textContent=String(recs.length);
+      if(data.length<son-f+1){ statYuk.textContent=''; return; }
+      if(son>=KAYIT_MAX-1){ statYuk.textContent='';
+        uyari.append(el('div',{class:'msg err',html:'⚠ En yeni <b>'+recs.length+'</b> kayıt gösteriliyor (tavan). Tümü için <b>tarih aralığı</b>, <b>şube</b> ya da <b>stok kodu</b> ile daralt.'})); return; }
+      if(!aramada) statB.textContent=String(recs.length)+'+';
+    }
+  })();
 }
 function normalizeVals(raw){
   // eski format ({value,result}) -> örnek-başına ({samples:[...]})
