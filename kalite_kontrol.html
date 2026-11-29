@@ -1056,9 +1056,7 @@ async function _renderGirisKalite(root, embed){
   load();
 }
 // Mal kabul kaydından SERİ BAŞI ile AYNI kontrol modalını aç (openControl, sahte-üretim) — stage='giris'
-async function girisKaliteGir(mk){
-  if(mk.rec_id!=null){ try{ const {data:bos}=await sb.from('control_records').select('*').eq('mal_kabul_rec_id',mk.rec_id).eq('stage','giris').is('overall_result',null).limit(1);
-    if(bos&&bos.length){ editRecord(bos[0],null); return; } }catch(e){} }
+function girisKaliteGir(mk){
   const irs=(mk.seri||'')+(mk.sira?(' / '+mk.sira):'');
   const p={ id:null, stock_code:mk.stok_kodu, stock_name:mk.stok_adi, op_no:null,
     start_time: null, end_time:null, prod_date:mk.tarih, giris_tarih:mk.tarih,   // kontrol saati elle/boş(=şimdi); otomatik doldur'da random 08:01–17:30
@@ -3065,6 +3063,12 @@ async function cekFromLeansys(auto){
 
 // ====================== KONTROL GİRİŞİ (MODAL) ======================
 async function openControl(p, forceStage, suggestTime){
+  // plan + mevcut kayıtlar + stok geçmişi AYNI ANDA istenir (sırayla 4 sorgu ~0,7 sn bekletiyordu)
+  // .then() sorguyu HEMEN başlatır (supabase sorgusu await/then edilene kadar gitmez)
+  const _recsQ = (p.__giris
+    ? sb.from('control_records').select('*').eq('mal_kabul_rec_id',p.mal_kabul_rec_id).order('checked_at')
+    : sb.from('control_records').select('*').eq('production_id',p.id).order('checked_at')).then(r=>r);
+  const _histQ = sb.from('control_records').select('id,checked_at,vals').eq('stock_code',p.stock_code).then(r=>r);
   const {data:plan}=await sb.from('control_plan_items').select('*').eq('stock_code',p.stock_code).eq('active',true).order('op_no',{nullsFirst:true}).order('seq');
   const OLCU=olcuNoMap(plan||[]);   // Ölçü No (tüm plan kanonik sırası)
   let allItems=plan||[];
@@ -3091,14 +3095,14 @@ async function openControl(p, forceStage, suggestTime){
     render();
     if(p.__giris && _autoGirisTime){ const ca=document.getElementById('m_checkedat'); if(ca) ca.value=_autoGirisTime; }   // render sonrası alanı doldur
   }
-  const {data:recs}=await (p.__giris
-    ? sb.from('control_records').select('*').eq('mal_kabul_rec_id',p.mal_kabul_rec_id).order('checked_at')
-    : sb.from('control_records').select('*').eq('production_id',p.id).order('checked_at'));
+  const {data:recs}=await _recsQ;
   const existing=recs||[];
+  // içeriği temizlenmiş giriş kaydı varsa YENİ kayıt açma, onu doldur (çift kayıt olmasın)
+  if(p.__giris){ const bos=existing.find(r=>r.stage==='giris'&&r.overall_result==null); if(bos){ editRecord(bos,null); return; } }
   // periyodik maddeler (VDA yıllık, requalification, yanma vb.) için "kalan süre": geçmişten son fiilen yapılma + plan periodic_start
   const refT=new Date(p.start_time||p.prod_date||Date.now()).getTime();
   const firstDone={}, lastDone={}, startMap={}, _lastYanma={};
-  { const {data:hist}=await sb.from('control_records').select('id,checked_at,vals').eq('stock_code',p.stock_code);
+  { const {data:hist}=await _histQ;
     const _yB={}, _yA={};   // yanma: en son girilen değer (B=refT öncesi öncelikli, A=genel en yeni)
     (hist||[]).forEach(rc=>{ const tMs=new Date(rc.checked_at).getTime(); const before=tMs<=refT;
       (rc.vals||[]).forEach(vv=>{ const k=vv.measure_name; if(!k)return;
