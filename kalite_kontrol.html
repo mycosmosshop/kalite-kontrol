@@ -1096,7 +1096,7 @@ async function cleanSelectedGirisRecords(){
 // GKK: gerçek LeanSys giriş kontrol ölçümleri control_records(stage='giris', note='leansys-gkk') olarak gelir, düzenlenebilir.
 //   ekle    = web ERP'de giriş kaydı olmayan mal kabullere ekler (elle düzeltilmiş kayıtlara dokunmaz)
 //   uzerine = seçili aralıktaki mal kabullerin web ERP giriş kayıtlarını siler, LeanSys'ten yeniden yazar (admin)
-function openLeanSysSenkron(onDone){
+function openLeanSysSenkron(onDone,ilkTur){
   const root=$('#modalRoot');
   const bg=el('div',{class:'modal-bg',onclick:e=>{if(e.target===bg)root.innerHTML='';}});
   const m=el('div',{class:'modal',style:'position:relative;max-width:560px'});
@@ -1104,7 +1104,7 @@ function openLeanSysSenkron(onDone){
   m.append(el('h3',{},'🔁 LeanSys Senkron'));
   const bugun=new Date().toISOString().slice(0,10);
   const isAdmin=!!(PROFILE&&PROFILE.is_admin);
-  let tur='gkk', mod='ekle';
+  let tur=ilkTur||'gkk', mod='ekle';
   const radio=(grp,val,label,chk,on,dis)=>{ const r=el('input',{type:'radio',name:grp,style:'margin-right:8px'}); r.checked=!!chk; if(dis)r.disabled=true; r.onchange=()=>on(val);
     return el('label',{style:'display:flex;align-items:center;cursor:'+(dis?'not-allowed':'pointer')+';padding:4px 0;'+(dis?'opacity:.5':'')},r,label); };
   const fFrom=el('input',{type:'date',class:'inp',value:'2026-01-01'}), fTo=el('input',{type:'date',class:'inp',value:bugun});
@@ -1116,25 +1116,27 @@ function openLeanSysSenkron(onDone){
     el('label',{class:'lab',style:'margin-top:8px'},'Lokasyon'),
     el('div',{style:'display:flex;flex-wrap:wrap;gap:6px 18px'},...LOKS.map(l=>el('label',{style:'cursor:pointer'},l.cb,' '+l.ad))),
     el('label',{class:'lab',style:'margin-top:8px'},'Yazma şekli'),
-    radio('lss_mod','ekle','Eksikleri ekle — kaydı olmayan mal kabullere (mevcut kayıtlara dokunmaz)',true,v=>mod=v),
+    radio('lss_mod','ekle','Eksikleri ekle — kaydı olmayan mal kabullere / üretimlere (mevcut kayıtlara dokunmaz)',true,v=>mod=v),
     radio('lss_mod','uzerine','Aralığı sil ve LeanSys’ten yeniden yaz'+(isAdmin?'':' (yalnız admin)'),false,v=>mod=v,!isAdmin));
   m.append(
     el('label',{class:'lab'},'Veri'),
-    radio('lss_tur','gkk','Giriş kalite kontrol ölçümleri (GKK)',true,v=>{tur=v;gkkBox.style.display='';}),
-    radio('lss_tur','uretim','Üretimler',false,v=>{tur=v;gkkBox.style.display='none';}),
+    radio('lss_tur','gkk','Giriş kalite kontrol ölçümleri (GKK)',tur==='gkk',v=>{tur=v;gkkBox.style.display='';}),
+    radio('lss_tur','uk','Vileda üretim kontrolleri — seri başı / proses / son kontrol',tur==='uk',v=>{tur=v;gkkBox.style.display='';}),
+    radio('lss_tur','uretim','Üretimler',tur==='uretim',v=>{tur=v;gkkBox.style.display='none';}),
     el('div',{style:'display:flex;gap:12px;margin-top:8px'},
       el('div',{class:'field'},el('label',{class:'lab'},'Başlangıç (irsaliye / üretim tarihi)'),fFrom),
       el('div',{class:'field'},el('label',{class:'lab'},'Bitiş'),fTo)),
     gkkBox);
+  if(tur==='uretim') gkkBox.style.display='none';
   const status=el('div',{style:'margin-top:10px;font-size:13px;white-space:pre-wrap'});
   function url(kuru){
     const q=['from='+fFrom.value,'to='+fTo.value]; if(kuru)q.push('kuru=1');
-    if(tur==='gkk'){ q.push('sube='+seciliSube().join(','),'mod='+mod); }
-    return 'http://127.0.0.1:17777/'+(tur==='gkk'?'refreshgkk':'refreshuretim')+'?'+q.join('&');
+    if(tur!=='uretim'){ q.push('sube='+seciliSube().join(','),'mod='+mod); }
+    return 'http://127.0.0.1:17777/'+({gkk:'refreshgkk',uk:'refreshuk'}[tur]||'refreshuretim')+'?'+q.join('&');
   }
   async function cagir(kuru){
     if(!fFrom.value||!fTo.value){ toast('Tarih aralığı seç.','err'); return null; }
-    if(tur==='gkk'&&!seciliSube().length){ toast('En az bir lokasyon seç.','err'); return null; }
+    if(tur!=='uretim'&&!seciliSube().length){ toast('En az bir lokasyon seç.','err'); return null; }
     status.textContent=kuru?'Önizleniyor… (LeanSys okunuyor)':'Çalışıyor… (LeanSys okunuyor, web ERP’ye yazılıyor)';
     try{ const r=await fetch(url(kuru),{mode:'cors'}); const j=await r.json();
       if(!j.ok){ status.textContent='Hata: '+(j.error||'?'); return null; } status.textContent=j.ozet||'Tamam'; return j.ozet||'';
@@ -1144,9 +1146,9 @@ function openLeanSysSenkron(onDone){
   const bGo=el('button',{class:'btn',style:'margin-left:8px',onclick:async()=>{
     bOn.disabled=bGo.disabled=true;
     try{
-      if(tur==='gkk'&&mod==='uzerine'){
+      if(tur!=='uretim'&&mod==='uzerine'){
         const on=await cagir(true); if(on==null) return;
-        if(!confirm('Seçili aralıktaki mal kabullerin web ERP giriş kalite kayıtları SİLİNİP LeanSys’ten yeniden yazılacak (elle yapılan düzeltmeler dahil).\n\n'+on+'\n\nDevam?')) { status.textContent='İptal edildi.'; return; }
+        if(!confirm((tur==='uk'?'Seçili aralıktaki Vileda üretimlerinin web ERP seri başı / proses / son kontrol kayıtları SİLİNİP':'Seçili aralıktaki mal kabullerin web ERP giriş kalite kayıtları SİLİNİP')+' LeanSys’ten yeniden yazılacak (elle yapılan düzeltmeler dahil).\n\n'+on+'\n\nDevam?')) { status.textContent='İptal edildi.'; return; }
       }
       const s=await cagir(false); if(s!=null){ toast('LeanSys senkron tamam.','ok'); try{ onDone&&onDone(); }catch(e){} try{ loadControlCounts(); }catch(e){} }
     } finally { bOn.disabled=bGo.disabled=false; }
@@ -1160,7 +1162,7 @@ function openLeanSysSenkron(onDone){
   async function otoDurum(q){
     try{ const r=await fetch('http://127.0.0.1:17777/otomatiksenkron'+(q||''),{mode:'cors'}); const j=await r.json();
       otoChk.disabled=false; otoChk.checked=!!j.acik;
-      otoTxt.textContent='Otomatik çekme (her gün '+(j.saat||'12:00')+', üretim son 3 gün + GKK son 14 gün, eksikleri ekle): '+(j.acik?'AÇIK':'KAPALI');
+      otoTxt.textContent='Otomatik çekme (her gün '+(j.saat||'12:00')+', üretim son 3 gün + GKK ve Vileda üretim kontrolleri son 14 gün, eksikleri ekle): '+(j.acik?'AÇIK':'KAPALI');
       otoSon.textContent=j.son?('Son çalışma: '+j.son):'Henüz otomatik çalışmadı.';
       if(q) toast('Otomatik çekme '+(j.acik?'açıldı':'kapatıldı')+'.','ok');
     }catch(e){ otoChk.disabled=true; otoTxt.textContent='Otomatik çekme: LeanSys ajanı kapalı, durum alınamadı.'; }
@@ -1494,6 +1496,7 @@ async function renderUretimler(){
           PROFILE.is_admin?el('button',{class:'btn sm danger',onclick:()=>{closeAutozones();deleteAllProds();}},'🧨 TÜMÜNÜ Sil (bütün üretimler)'):''
         )
       ):'',
+      el('button',{class:'btn sm sec',style:'flex:0',title:'LeanSys’ten Vileda seri başı / proses / son kontrollerini çek (salt okuma)',onclick:()=>openLeanSysSenkron(renderUretimler,'uk')},'🔁 LeanSys Senkron'),
       el('input',{class:'inp',id:'prodSearch',placeholder:'🔍 ara…',style:'max-width:220px',oninput:filterProdRows}),
       (()=>{ const s=el('select',{class:'inp',id:'prodCtrlSel',style:'max-width:170px;flex:0',title:'Kontrolü olan / olmayan üretimleri filtrele',onchange:e=>{_ctrlFilter=e.target.value;filterProdRows();}});
         [['all','Kontrol: Tümü'],['dolu','Kontrolü olan (dolu)'],['bos','Kontrolü olmayan (boş)'],['onlysb','Yalnız SB (proses/son yok)'],['noson','SON eksik (kontrol var, son yok)']].forEach(([v,t])=>{ const o=el('option',{value:v},t); if(v===_ctrlFilter)o.selected=true; s.append(o); }); return s; })(),
