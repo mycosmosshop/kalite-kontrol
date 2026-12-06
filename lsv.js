@@ -1,0 +1,174 @@
+// Kontrol Planı — LeanSys görünümü (salt okuma). kalite_kontrol.html ve kontrol_plani.html ortak kullanır.
+// Gerekenler (sayfada tanımlı): $, el, esc, fmtDate, planSorted, toast, sb, XLSX, ME, PROFILE.
+// ====== LeanSys GÖRÜNÜMÜ (salt-okuma) — LeanSys ERP Plus "Kontrol Planı" ekranının benzeri ======
+// Yalnız SELECT yapar: ham LeanSys tablosu (leansys_kontrol_plani, LeanSys sırası = id) yoksa control_plan_items.
+const _LSV={list:[],sc:'',rows:[],hdr:{},sel:0};
+const LSV_COLS=[ // [başlık, alan, tür(n=sayı sağa, c=onay kutusu, d=açılır kutu, t=metin), genişlik]
+  ['Sıra No','sira_no','n',88],['Operasyon Kartı','operasyon_karti','d',88],['Operasyon No','op_no','d',88],
+  ['Proses Kontrol','proses_kontrol','c',88],['Giriş Kalite','giris','c',88],['Son Kontrol','son_kontrol','c',88],
+  ['Ölçülecek Değer','olculecek','t',88],['Nicel Hedef','hedef_nicel','n',88],['Nitel Hedef','hedef_nitel','t',88],
+  ['Alt Limit','alt_limit','n',88],['Üst Limit','ust_limit','n',88],
+  ['Örneklem Büyüklüğü','ornekleme_buyuklugu','n',88],['Örneklem Sıklığı','ornekleme_sikligi','n',88],['Son Kontrol Örneklem Sayısı','son_ornekleme','n',88],
+  ['Üretim Ekipmanı','uretim_ekipman','t',88],['FMEA No','fmea_no','t',88],['Özel Karakteristik','ozel_kar','d',92],
+  ['Kontrol Yöntemi','yontem','t',88],['Alternatif Kontrol Yöntemi','alt_yontem','t',88],['Acil Eylem Planı','acil_eylem','t',88],['Döf Planı','dof_plan','t',88]
+];
+const lsvNum=v=> (v==null||v==='')?'':(typeof v==='number'||/^-?\d+(\.\d+)?$/.test(String(v)))?String(v).replace('.',','):String(v);
+function lsvFromItems(items){
+  return planSorted(items).map(it=>({ sira_no:it.op_no, operasyon_karti:it.operasyon_karti, op_no:it.op_no,
+    proses_kontrol:it.process_control!==false?1:0, giris:it.giris_kalite!==false?1:0, son_kontrol:it.final_control!==false?1:0,
+    olculecek:it.measure_name, hedef_nicel:it.is_qualitative?null:it.target, hedef_nitel:it.is_qualitative?it.nitel_hedef:it.unit,
+    alt_limit:it.lower_limit, ust_limit:it.upper_limit, ornekleme_buyuklugu:it.sample_size, ornekleme_sikligi:it.sampling_frequency,
+    son_ornekleme:it.son_kontrol_ornekleme, uretim_ekipman:it.production_equipment, fmea_no:it.fmea_number, ozel_kar:it.special_characteristic,
+    yontem:it.method, alt_yontem:it.backup_method, acil_eylem:it.emergency_action_plan, dof_plan:it.capa_plan, stok_adi:it.stock_name }));
+}
+function lsvCss(){
+  if($('#lsvCss')) return;
+  document.head.append(el('style',{id:'lsvCss'},`
+#lsvOv{position:fixed;inset:0;z-index:9999;background:#fff;color:#000;font:12.5px "Segoe UI",Tahoma,Arial,sans-serif;display:flex;flex-direction:column}
+#lsvOv *{box-sizing:border-box}
+.lsv-solo .lsv-x,.lsv-solo .lsv-tab i{display:none}
+.lsv-title{background:#2b2b2b;color:#fff;height:28px;display:flex;align-items:center;padding:0 0 0 12px;font-size:13px;flex:none}
+.lsv-title .t{flex:1;text-align:center}.lsv-title .t span{color:#8db8ff}
+.lsv-x{background:none;border:0;color:#fff;font-size:17px;cursor:pointer;height:28px;width:46px}.lsv-x:hover{background:#e81123}
+.lsv-tabs{background:#f0f0f0;border-bottom:1px solid #c9c9c9;display:flex;align-items:flex-end;height:30px;padding-left:24px;flex:none}
+.lsv-tab{border:1px solid #c9c9c9;border-bottom:0;padding:5px 12px;margin-bottom:-1px;margin-right:2px;background:#f0f0f0;color:#333;display:flex;gap:10px;align-items:center}
+.lsv-tab.on{background:#fff;color:#000}.lsv-tab i{font-style:normal;color:#888;font-size:11px}
+.lsv-tb{display:flex;align-items:stretch;background:#fff;border-bottom:1px solid #dadada;padding:4px 6px 3px;flex:none;overflow-x:auto}
+.lsv-tb button{background:none;border:1px solid transparent;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;padding:2px 8px;font:14.5px "Segoe UI",Tahoma,sans-serif;color:#1e1e1e;cursor:pointer;white-space:nowrap}
+.lsv-tb button .i{font-size:30px;line-height:38px}
+.lsv-tb button:disabled{color:#8c8c8c;cursor:default}.lsv-tb button:disabled .i{filter:grayscale(1);opacity:.4}
+.lsv-tb button:not(:disabled):hover{background:#e5f1fb;border-color:#cce4f7}
+.lsv-sep{width:1px;background:#dadada;margin:4px 6px}
+.lsv-hdr{display:grid;grid-template-columns:auto minmax(120px,190px) auto minmax(130px,215px) auto minmax(150px,245px) auto minmax(110px,150px) auto minmax(110px,150px) minmax(150px,1fr);gap:5px 5px;align-items:center;padding:8px 10px 7px;flex:none;white-space:nowrap}
+.lsv-hdr label{color:#1e1e1e}
+.lsv-f{position:relative;height:22px;border:1px solid #abadb3;background:#fff;padding:2px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:16px}
+.lsv-f.dd{padding-right:34px}.lsv-f.dd::after{content:'▾';position:absolute;right:4px;top:1px;color:#666;font-size:12px}
+.lsv-f.dd.s{padding-right:44px}.lsv-f.dd.s::before{content:'⌕';position:absolute;right:19px;top:-1px;color:#555;font-size:14px}
+.lsv-f input{border:0;outline:0;font:inherit;width:100%;padding:0;background:transparent}
+.lsv-rn{grid-row:2/4;grid-column:11;align-self:stretch;border:1px solid #abadb3;padding:2px 4px;font:inherit;resize:none;overflow:auto;background:#fff;color:#000}
+.lsv-rnl{grid-column:11;text-align:right}
+.lsv-gw{flex:1;overflow:auto;margin:0 10px;border:1px solid #a9a9a9;border-bottom:0;background:#fff;min-height:120px}
+#lsvOv table.lsv-g{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12.5px}
+#lsvOv .lsv-g th{position:sticky;top:0;background:#fff;color:#5f5f5f;font-weight:400;font-size:12.5px;text-transform:none;letter-spacing:0;border-right:1px solid #dcdcdc;border-bottom:1px solid #c6c6c6;padding:2px 4px;height:74px;text-align:center;vertical-align:middle;z-index:2;white-space:normal;line-height:16px}
+#lsvOv .lsv-g td{height:25px;vertical-align:middle;text-align:left;border-right:1px solid #e4e4e4;border-bottom:1px solid #e4e4e4;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+#lsvOv .lsv-g td.n{text-align:right}#lsvOv .lsv-g td.c{text-align:center}
+.lsv-g td.d{position:relative;padding-right:18px}.lsv-g td.d::after{content:'';position:absolute;right:6px;top:11px;border:4px solid transparent;border-top-color:#707070}
+#lsvOv .lsv-g td.ind{color:#555;text-align:center;font-size:10px;padding:0}
+.lsv-g tr.sel td{background:#eaf2fc}.lsv-g tr:hover td{background:#f4f8fd}.lsv-g tr.sel:hover td{background:#eaf2fc}
+.lsv-cb{display:inline-block;width:14px;height:14px;border:1px solid #8a8a8a;background:#fff;vertical-align:middle;position:relative}
+.lsv-cb.on::after{content:'';position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #444;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+.lsv-nav{display:flex;align-items:center;gap:6px;padding:7px 10px;margin:0 10px 6px;border:1px solid #a9a9a9;color:#333;flex:none}
+.lsv-nav button{background:none;border:0;color:#3c6fc8;font-size:13px;cursor:pointer;padding:0 3px}.lsv-nav button:hover{color:#123f8c}
+.lsv-nav .k{margin:0 6px}
+.lsv-stat{background:#f0f0f0;border-top:1px solid #c9c9c9;padding:5px 12px;display:flex;gap:24px;font-size:12.5px;flex:none}
+@media print{
+ @page{size:A4 landscape;margin:8mm}
+ body.lsv-print>*:not(#lsvOv){display:none!important}
+ body.lsv-print #lsvOv{position:static;display:block}
+ body.lsv-print .lsv-title,body.lsv-print .lsv-tabs,body.lsv-print .lsv-tb,body.lsv-print .lsv-nav,body.lsv-print .lsv-stat{display:none!important}
+ body.lsv-print .lsv-gw{overflow:visible;border:0;margin:0}
+ body.lsv-print .lsv-hdr{zoom:.6}
+ body.lsv-print table.lsv-g{zoom:.5}
+ body.lsv-print .lsv-g th{position:static}
+ body.lsv-print .lsv-g tr.sel td{background:#fff}
+}`));
+}
+async function lsvLoad(sc){
+  const [r1,r2]=await Promise.all([
+    sb.from('leansys_kontrol_plani').select('*').eq('stok_kodu',sc).order('id'),
+    sb.from('control_plan_headers').select('*').eq('stock_code',sc).maybeSingle()]);
+  if(r1.error) throw r1.error;
+  let rows=r1.data||[]; const H=(r2&&r2.data)||{};
+  if(!rows.length){ const {data,error}=await sb.from('control_plan_items').select('*').eq('stock_code',sc); if(error) throw error; rows=lsvFromItems(data||[]); }
+  const r0=rows[0]||{}; const lp=(_LSV.list||[]).find(p=>p.stock_code===sc)||{};
+  _LSV.sc=sc; _LSV.rows=rows; _LSV.sel=0;
+  _LSV.hdr={ 'Stok Kodu':sc, 'Stok Adı':r0.stok_adi||lp.stock_name||'', 'Kontrol Planı No':r0.plan_no||H.plan_no||'',
+    'Cari Kartı':r0.cari_adi||H.customer||'', 'Kontrol Tipi':r0.tip||H.control_type||'', 'Revizyon No':r0.rev_no||H.rev_no||'',
+    'İlgili Kişi':r0.ilgili_kisi||H.contact||'', 'Çekirdek Takım':r0.cekirdek_takim||H.core_team||'', 'Plan Onay Tarihi':fmtDate(r0.plan_onay||H.plan_approve_date),
+    'Mühendislik Onay Tarihi':fmtDate(r0.muh_onay||H.eng_approve_date), 'Kalite Onay Tarihi':fmtDate(r0.klt_onay||H.quality_approve_date), 'Diğer Onay Tarihi':fmtDate(r0.diger_onay||H.other_approve_date),
+    'Tolerans Tablosu':H.tolerance_table||'', 'Teknik Resim Rev. No':r0.tr_revno||H.tech_rev_no||'', 'Teknik Resim Rev. Tarihi':fmtDate(r0.tr_revtarih||H.tech_rev_date),
+    'Revizyon Nedeni':H.rev_reason||'' };
+}
+function lsvKapat(){ if(window.LSV_SOLO&&$('#lsvOv')&&$('#lsvOv').querySelector('.lsv-tb')) return; const o=$('#lsvOv'); if(o) o.remove(); document.removeEventListener('keydown',lsvKey); document.body.style.overflow=''; }
+function lsvKey(e){
+  if(!$('#lsvOv')) return;
+  if(e.key==='Escape'){ lsvKapat(); return; }
+  if(e.target&&e.target.tagName==='INPUT') return;
+  const m={ArrowDown:1,ArrowUp:-1,PageDown:20,PageUp:-20}[e.key]; if(m){ e.preventDefault(); lsvGit(_LSV.sel+m); }
+}
+function lsvGit(i){
+  const n=_LSV.rows.length; if(!n) return; i=Math.max(0,Math.min(n-1,i));
+  const trs=document.querySelectorAll('#lsvOv tbody tr'); const old=trs[_LSV.sel];
+  if(old){ old.classList.remove('sel'); old.firstChild.textContent=''; }
+  _LSV.sel=i; const tr=trs[i]; if(tr){ tr.classList.add('sel'); tr.firstChild.textContent='▶'; tr.scrollIntoView({block:'nearest'}); }
+  const k=$('#lsvKayit'); if(k) k.textContent=`Kayıt ${i+1} / ${n}`;
+}
+function lsvExcel(){
+  const H=_LSV.hdr; const aoa=Object.keys(H).map(k=>[k,H[k]]); aoa.push([]);
+  aoa.push(LSV_COLS.map(c=>c[0]));
+  _LSV.rows.forEach(r=>aoa.push(LSV_COLS.map(([,f,t])=> t==='c'?(r[f]===1?'Evet':'Hayır'):(r[f]==null?'':r[f]))));
+  const ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=LSV_COLS.map((c,i)=>({wch:i===6||i===8||i===14||i===17?28:14}));
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Kontrol Planı');
+  XLSX.writeFile(wb,`Kontrol_Plani_${_LSV.sc}.xlsx`);
+}
+function lsvYazdir(){ document.body.classList.add('lsv-print'); const off=()=>{ document.body.classList.remove('lsv-print'); window.removeEventListener('afterprint',off); }; window.addEventListener('afterprint',off); window.print(); setTimeout(off,1500); }
+async function lsvAc(sc){
+  lsvCss(); if(window.LSV_SOLO&&$('#lsvOv')) $('#lsvOv').remove(); lsvKapat(); if(window.LSV_SOLO) document.body.classList.add('lsv-solo');
+  const ov=el('div',{id:'lsvOv'},el('div',{style:'padding:40px;color:#555'},'Yükleniyor…'));
+  document.body.append(ov); document.body.style.overflow='hidden'; document.addEventListener('keydown',lsvKey);
+  try{ await lsvLoad(sc); }catch(e){ ov.innerHTML=''; ov.append(el('div',{class:'lsv-title'},el('div',{class:'t'},'Kontrol Planı'),el('button',{class:'lsv-x',onclick:lsvKapat},'✕')),el('div',{style:'padding:30px;color:#c00'},'Okunamadı: '+(e.message||String(e)))); return; }
+  lsvCiz();
+}
+function lsvCiz(){
+  const ov=$('#lsvOv'); if(!ov) return; ov.innerHTML='';
+  const H=_LSV.hdr, rows=_LSV.rows, sc=_LSV.sc;
+  ov.append(el('div',{class:'lsv-title'},el('span',{},'Kalite Kontrol · salt görünüm'),
+    el('div',{class:'t'},`Kontrol Planı (${sc}) - `,el('span',{},'LeanSys görünümü')),
+    el('button',{class:'lsv-x',title:'Kapat (Esc)',onclick:lsvKapat},'✕')));
+  ov.append(el('div',{class:'lsv-tabs'},el('div',{class:'lsv-tab'},'📅 Takvim'),el('div',{class:'lsv-tab on'},`Kontrol Planı (${sc})`,el('i',{style:'cursor:pointer',title:'Kapat',onclick:lsvKapat},'✕'))));
+  const B=(i,t,fn)=>el('button',{disabled:!fn,title:fn?t:'Bu görünümde kullanılamaz (salt görünüm)',onclick:fn||null},el('span',{class:'i'},i),t);
+  ov.append(el('div',{class:'lsv-tb'},
+    B('📄','Yeni'),B('💾','Kaydet'),B('❌','Sil'),el('div',{class:'lsv-sep'}),
+    B('📑','Kopyala'),B('📋','Yapıştır'),el('div',{class:'lsv-sep'}),
+    B('📐','Tolerans Tablosu'),B('🔄','Toleransları Güncelle'),el('div',{class:'lsv-sep'}),
+    B('🖨️','Yazdır',lsvYazdir),B('🖨️','Hızlı Yazdır',lsvYazdir),B('🔍','Önizleme',lsvYazdir),el('div',{class:'lsv-sep'}),
+    B('📂','Excel’den İçeri Aktar'),B('📊','Excel Dışarı Aktar',lsvExcel)));
+  // antet: 3 satır × 5 alan + sağda Revizyon Nedeni
+  const F=(k,cls)=>el('div',{class:'lsv-f'+(cls?' '+cls:''),title:H[k]||''},H[k]||'');
+  const dl=el('datalist',{id:'lsvDl'}); (_LSV.list||[]).slice(0,5000).forEach(p=>dl.append(el('option',{value:p.stock_code},p.stock_name||'')));
+  const stokInp=el('input',{value:sc,list:'lsvDl',title:'Başka plan aç: stok kodunu yaz/seç',
+    onchange:async e=>{ const v=e.target.value.trim(); if(v&&v!==sc){ try{ await lsvLoad(v); lsvCiz(); }catch(er){ toast(esc(er.message||String(er)),'err'); } } }});
+  const L=t=>el('label',{},t+':');
+  ov.append(el('div',{class:'lsv-hdr'},
+    L('Stok Kodu'),el('div',{class:'lsv-f dd s'},stokInp,dl), L('Cari Kartı'),F('Cari Kartı','dd s'), L('İlgili Kişi'),F('İlgili Kişi'),
+      L('Mühendislik Onay Tarihi'),F('Mühendislik Onay Tarihi','dd'), L('Tolerans Tablosu'),F('Tolerans Tablosu','dd'), el('label',{class:'lsv-rnl'},'Revizyon Nedeni:'),
+    L('Stok Adı'),F('Stok Adı','dd s'), L('Kontrol Tipi'),F('Kontrol Tipi','dd'), L('Çekirdek Takım'),F('Çekirdek Takım'),
+      L('Kalite Onay Tarihi'),F('Kalite Onay Tarihi','dd'), L('Teknik Resim Rev. No'),F('Teknik Resim Rev. No'),
+    el('textarea',{class:'lsv-rn',readonly:true},H['Revizyon Nedeni']||''),
+    L('Kontrol Planı No'),F('Kontrol Planı No'), L('Revizyon No'),F('Revizyon No'), L('Plan Onay Tarihi'),F('Plan Onay Tarihi','dd'),
+      L('Diğer Onay Tarihi'),F('Diğer Onay Tarihi','dd'), L('Teknik Resim Rev. Tarihi'),F('Teknik Resim Rev. Tarihi','dd')));
+  // ızgara
+  const tb=el('table',{class:'lsv-g',style:`width:${75+LSV_COLS.reduce((a,c)=>a+c[3],0)}px`});
+  tb.append(el('colgroup',{},el('col',{style:'width:28px'}),el('col',{style:'width:47px'}),...LSV_COLS.map(c=>el('col',{style:`width:${c[3]}px`}))));
+  tb.append(el('thead',{},el('tr',{},el('th',{}),el('th',{}),...LSV_COLS.map(c=>el('th',{},c[0])))));
+  const body=el('tbody');
+  rows.forEach((r,i)=>{
+    const tds=LSV_COLS.map(([,f,t])=>{
+      if(t==='c') return el('td',{class:'c'},el('span',{class:'lsv-cb'+(r[f]===1||r[f]===true?' on':'')}));
+      const v=t==='n'?lsvNum(r[f]):(r[f]==null?'':String(r[f]));
+      return el('td',{class:t==='n'?'n':t==='d'?'d':'',title:v},v);
+    });
+    body.append(el('tr',{onclick:()=>lsvGit(i)},el('td',{class:'ind'},''),el('td',{class:'c'},el('span',{class:'lsv-cb'})),...tds));
+  });
+  if(!rows.length) body.append(el('tr',{},el('td',{colspan:String(LSV_COLS.length+2),style:'text-align:center;color:#777;height:40px'},'Bu stok için kontrol planı satırı yok.')));
+  tb.append(body);
+  ov.append(el('div',{class:'lsv-gw'},tb));
+  const N=(t,ti,fn)=>el('button',{title:ti,onclick:fn},t);
+  ov.append(el('div',{class:'lsv-nav'},
+    N('⏮','İlk kayıt',()=>lsvGit(0)),N('⏪','Önceki sayfa',()=>lsvGit(_LSV.sel-20)),N('◀','Önceki kayıt',()=>lsvGit(_LSV.sel-1)),
+    el('span',{class:'k',id:'lsvKayit'},`Kayıt ${rows.length?1:0} / ${rows.length}`),
+    N('▶','Sonraki kayıt',()=>lsvGit(_LSV.sel+1)),N('⏩','Sonraki sayfa',()=>lsvGit(_LSV.sel+20)),N('⏭','Son kayıt',()=>lsvGit(rows.length-1))));
+  ov.append(el('div',{class:'lsv-stat'},el('span',{},'Hoşgeldiniz; '+((PROFILE&&(PROFILE.full_name||PROFILE.email))||(ME&&ME.email)||'')),
+    el('span',{},'Salt görünüm — bu ekrandan değişiklik yapılamaz'),el('span',{style:'margin-left:auto'},`${rows.length} kayıt`)));
+  lsvGit(0);
+}

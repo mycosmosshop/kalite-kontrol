@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kontrol Planı</title>
+<meta name="description" content="LeanSys'ten çekilen kontrol planlarını LeanSys ERP Plus görünümünde gösteren salt-okunur pencere.">
+<link rel="icon" href="favicon-64.png">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="lsv.js?v=1"></script>
+<style>
+*{box-sizing:border-box} html,body{margin:0;height:100%;font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:#ecf0f5}
+.hidden{display:none!important}
+#auth{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+.auth-card{background:#fff;padding:24px;width:360px;max-width:92vw;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.auth-card h1{font-size:20px;font-weight:400;margin:0 0 4px}.auth-card .sub{color:#777;font-size:13px;margin:0 0 14px}
+.auth-card label{display:block;font-size:13px;margin:8px 0 3px}
+.auth-card input{width:100%;height:34px;border:1px solid #ccc;border-radius:2px;padding:0 10px;font:inherit}
+.auth-card .btn{width:100%;margin-top:14px;height:36px;background:#3c8dbc;color:#fff;border:0;border-radius:3px;font:inherit;font-weight:700;cursor:pointer}
+.msg{padding:10px;margin:8px 0;background:#f8d7da;border:1px solid #f5c6cb;color:#721c24;font-size:13px}
+#toast{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:8px 14px;border-radius:4px;z-index:10000;font-size:13px}
+</style>
+</head>
+<body>
+<div id="auth" class="hidden">
+  <div class="auth-card">
+    <h1>Kontrol Planı</h1>
+    <p class="sub">LeanSys görünümü — salt görünüm</p>
+    <div id="authMsg"></div>
+    <label>E-posta</label><input id="email" type="email" autocomplete="email">
+    <label>Şifre</label><input id="password" type="password" autocomplete="current-password">
+    <button class="btn" id="loginBtn">Giriş Yap</button>
+  </div>
+</div>
+<script>
+// SALT OKUNUR: yalnız SELECT (leansys_kontrol_plani, control_plan_list/items/headers). Hiçbir tabloya yazılmaz.
+window.LSV_SOLO=true;
+const SUPABASE_URL  = 'https://nnubrxbpthmkitueixbh.supabase.co';
+const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5udWJyeGJwdGhta2l0dWVpeGJoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1NjI2MDIsImV4cCI6MjA5NjEzODYwMn0.CHZUOylf_q8kkOQbFf9VWZ6-doUTlynmAhahM2EuImE';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);   // kalite_kontrol.html ile aynı oturum
+const $ = s => document.querySelector(s);
+const el = (tag, props={}, ...kids) => { const e=document.createElement(tag);
+  for(const k in props){ if(k==='class') e.className=props[k]; else if(k==='html') e.innerHTML=props[k]; else if(k.startsWith('on')) e.addEventListener(k.slice(2),props[k]);
+    else if(props[k]===false||props[k]==null){} else e.setAttribute(k,props[k]===true?'':props[k]); }
+  kids.flat().forEach(c=>e.append(c?.nodeType?c:document.createTextNode(c??''))); return e; };
+const esc = s => (s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtDate = d => { if(!d) return ''; const m=String(d).match(/^(\d{4})-(\d{2})-(\d{2})/); return m?`${m[3]}.${m[2]}.${m[1]}`:new Date(d).toLocaleDateString('tr-TR'); };
+function planSorted(items){ return [...items].sort((a,b)=> (Number(a.seq)||0)-(Number(b.seq)||0) || (Number(a.op_no)||0)-(Number(b.op_no)||0) || ((a.id||0)-(b.id||0)) ); }
+function toast(m){ const t=el('div',{id:'toast',html:m}); document.body.append(t); setTimeout(()=>t.remove(),3500); }
+let ME=null, PROFILE=null, BOOTED=false;
+async function boot(session){
+  if(BOOTED) return;
+  if(!session?.user){ $('#auth').classList.remove('hidden'); return; }
+  BOOTED=true; ME={id:session.user.id,email:session.user.email}; $('#auth').classList.add('hidden');
+  let list=[];
+  try{ for(let off=0;;off+=1000){ const {data,error}=await sb.from('control_plan_list').select('stock_code,stock_name,n').order('stock_code').range(off,off+999);
+      if(error) throw error; list=list.concat(data||[]); if(!data||data.length<1000) break; } }catch(e){ toast('Plan listesi okunamadı: '+esc(e.message||e)); }
+  _LSV.list=list;
+  const kod=new URLSearchParams(location.search).get('kod') || (list[0]&&list[0].stock_code) || '';
+  lsvAc(kod);
+}
+sb.auth.onAuthStateChange((_e,s)=>boot(s));
+(async()=>{ const {data}=await sb.auth.getSession(); boot(data.session); })();
+$('#loginBtn').onclick=async()=>{ const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#password').value}); if(error) $('#authMsg').innerHTML='<div class="msg">'+esc(error.message)+'</div>'; };
+$('#password').onkeydown=e=>{ if(e.key==='Enter') $('#loginBtn').click(); };
+</script>
+</body>
+</html>
