@@ -108,10 +108,43 @@ function lsvGit(i){
   const k=$('#lsvKayit'); if(k) k.textContent=`Kayıt ${i+1} / ${n}`;
 }
 function lsvExcel(){
-  const H=_LSV.hdr; const aoa=Object.keys(H).map(k=>[k,H[k]]); aoa.push([]);
-  aoa.push(LSV_COLS.map(c=>c[0]));
-  _LSV.rows.forEach(r=>aoa.push(LSV_COLS.map(([,f,t])=> t==='c'?(r[f]===1?'Evet':'Hayır'):(r[f]==null?'':r[f]))));
-  const ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=LSV_COLS.map((c,i)=>({wch:i===6||i===8||i===14||i===17?28:14}));
+  // Biçimli çıktı: başlık + LeanSys antet (4 satır × 4 alan) + kenarlıklı tablo. Ekranda görünen sırayla aktarır.
+  const H=_LSV.hdr, N=LSV_COLS.length, enc=XLSX.utils.encode_cell;
+  const ws={}, merges=[], ince={style:'thin',color:{rgb:'A6A6A6'}}, kenar={top:ince,bottom:ince,left:ince,right:ince};
+  const font={name:'Calibri',sz:10};
+  const yaz=(r,c,v,st,t)=>{ ws[enc({r,c})]={v:v==null?'':v,t:t||(typeof v==='number'?'n':'s'),s:st}; };
+  const birlestir=(r,c1,c2,v,st)=>{ for(let c=c1;c<=c2;c++) yaz(r,c,c===c1?v:'',st); if(c2>c1) merges.push({s:{r,c:c1},e:{r,c:c2}}); };
+  // 1. satır: başlık
+  birlestir(0,0,N-1,'KONTROL PLANI',{font:{name:'Calibri',sz:14,bold:true},alignment:{horizontal:'center',vertical:'center'}});
+  // 3–6. satır: antet — her alan: etiket 2 sütun + değer 3 sütun
+  const ANTET=[
+    ['Stok Kodu','Cari Kartı','İlgili Kişi','Mühendislik Onay Tarihi'],
+    ['Stok Adı','Kontrol Tipi','Çekirdek Takım','Kalite Onay Tarihi'],
+    ['Kontrol Planı No','Revizyon No','Plan Onay Tarihi','Diğer Onay Tarihi'],
+    ['Tolerans Tablosu','Teknik Resim Rev. No','Teknik Resim Rev. Tarihi','Revizyon Nedeni']];
+  const etSt={font:{...font,bold:true},fill:{fgColor:{rgb:'F2F2F2'}},border:kenar,alignment:{vertical:'center',wrapText:true}};
+  const deSt={font,border:kenar,alignment:{vertical:'center',wrapText:true}};
+  ANTET.forEach((satir,i)=>satir.forEach((k,j)=>{ const c=j*5, r=2+i; if(c+4>=N) return;
+    birlestir(r,c,c+1,k,etSt); birlestir(r,c+2,c+4,H[k]||'',deSt); }));
+  // 8. satır: sütun başlıkları, 9. satırdan itibaren veriler
+  const R0=7;
+  const bSt={font:{...font,bold:true},fill:{fgColor:{rgb:'D9D9D9'}},border:kenar,alignment:{horizontal:'center',vertical:'center',wrapText:true}};
+  LSV_COLS.forEach((c,j)=>yaz(R0,j,c[0],bSt));
+  _LSV.rows.forEach((r,i)=>LSV_COLS.forEach(([,f,t],j)=>{
+    const st={font,border:kenar,alignment:{vertical:'center',horizontal:t==='n'?'right':t==='c'?'center':'left'}};
+    let v=r[f];
+    if(t==='c') v=(v===1||v===true)?'✓':'';
+    else if(t==='n'&&v!=null&&v!==''&&!isNaN(Number(v))) v=Number(v);
+    if((f==='op_no')&&v!=null&&v!==''&&!isNaN(Number(v))){ v=Number(v); st.alignment.horizontal='left'; }
+    yaz(R0+1+i,j,v==null?'':v,st);
+  }));
+  const son=R0+_LSV.rows.length;
+  ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:son,c:N-1}});
+  ws['!merges']=merges;
+  ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:R0,c:0},e:{r:son,c:N-1}})};
+  const GEN={olculecek:32,hedef_nitel:24,uretim_ekipman:26,yontem:16,alt_yontem:16,operasyon_karti:11,ozel_kar:11,fmea_no:11};
+  ws['!cols']=LSV_COLS.map(c=>({wch:GEN[c[1]]||10}));
+  ws['!rows']=[{hpt:24},{hpt:6},{hpt:30},{hpt:30},{hpt:30},{hpt:30},{hpt:8},{hpt:42}];
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Kontrol Planı');
   XLSX.writeFile(wb,`Kontrol_Plani_${_LSV.sc}.xlsx`);
 }
