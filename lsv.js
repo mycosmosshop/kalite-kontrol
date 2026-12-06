@@ -49,6 +49,8 @@ function lsvCss(){
 .lsv-rnl{grid-column:11;text-align:right}
 .lsv-gw{flex:1;overflow:auto;margin:0 10px;border:1px solid #a9a9a9;border-bottom:0;background:#fff;min-height:120px}
 #lsvOv table.lsv-g{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12.5px}
+#lsvOv .lsv-g th .lsv-rz{position:absolute;top:0;right:-3px;width:7px;height:100%;cursor:col-resize;z-index:3}
+#lsvOv .lsv-g th .lsv-rz:hover{background:rgba(60,111,200,.25)}
 #lsvOv .lsv-g th{position:sticky;top:0;background:#fff;color:#5f5f5f;font-weight:400;font-size:12.5px;text-transform:none;letter-spacing:0;border-right:1px solid #dcdcdc;border-bottom:1px solid #c6c6c6;padding:2px 4px;height:74px;text-align:center;vertical-align:middle;z-index:2;white-space:normal;line-height:16px}
 #lsvOv .lsv-g td{height:25px;vertical-align:middle;text-align:left;border-right:1px solid #e4e4e4;border-bottom:1px solid #e4e4e4;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
 #lsvOv .lsv-g td.n{text-align:right}#lsvOv .lsv-g td.c{text-align:center}
@@ -125,7 +127,7 @@ function lsvCiz(){
   ov.append(el('div',{class:'lsv-title'},el('span',{},'Kalite Kontrol · salt görünüm'),
     el('div',{class:'t'},`Kontrol Planı (${sc}) - `,el('span',{},'LeanSys görünümü')),
     el('button',{class:'lsv-x',title:'Kapat (Esc)',onclick:lsvKapat},'✕')));
-  ov.append(el('div',{class:'lsv-tabs'},el('div',{class:'lsv-tab'},'📅 Takvim'),el('div',{class:'lsv-tab on'},`Kontrol Planı (${sc})`,el('i',{style:'cursor:pointer',title:'Kapat',onclick:lsvKapat},'✕'))));
+  ov.append(el('div',{class:'lsv-tabs'},el('div',{class:'lsv-tab on'},`Kontrol Planı (${sc})`,el('i',{style:'cursor:pointer',title:'Kapat',onclick:lsvKapat},'✕'))));
   const B=(i,t,fn)=>el('button',{disabled:!fn,title:fn?t:'Bu görünümde kullanılamaz (salt görünüm)',onclick:fn||null},el('span',{class:'i'},i),t);
   ov.append(el('div',{class:'lsv-tb'},
     B('📄','Yeni'),B('💾','Kaydet'),B('❌','Sil'),el('div',{class:'lsv-sep'}),
@@ -148,9 +150,25 @@ function lsvCiz(){
     L('Kontrol Planı No'),F('Kontrol Planı No'), L('Revizyon No'),F('Revizyon No'), L('Plan Onay Tarihi'),F('Plan Onay Tarihi','dd'),
       L('Diğer Onay Tarihi'),F('Diğer Onay Tarihi','dd'), L('Teknik Resim Rev. Tarihi'),F('Teknik Resim Rev. Tarihi','dd')));
   // ızgara
-  const tb=el('table',{class:'lsv-g',style:`width:${75+LSV_COLS.reduce((a,c)=>a+c[3],0)}px`});
-  tb.append(el('colgroup',{},el('col',{style:'width:28px'}),el('col',{style:'width:47px'}),...LSV_COLS.map(c=>el('col',{style:`width:${c[3]}px`}))));
-  tb.append(el('thead',{},el('tr',{},el('th',{}),el('th',{}),...LSV_COLS.map(c=>el('th',{},c[0])))));
+  // sütun genişlikleri: başlığın sağ kenarından fareyle sürükle (çift tık = içeriğe sığdır); tarayıcıda hatırlanır
+  let W={}; try{ W=JSON.parse(localStorage.getItem('lsv_w')||'{}'); }catch(e){}
+  const wOf=c=>W[c[1]]||c[3];
+  const cols=LSV_COLS.map(c=>el('col',{style:`width:${wOf(c)}px`}));
+  const tb=el('table',{class:'lsv-g'});
+  const toplam=()=>{ tb.style.width=(75+LSV_COLS.reduce((a,c)=>a+wOf(c),0))+'px'; };
+  const setW=(i,w)=>{ const c=LSV_COLS[i]; W[c[1]]=Math.max(30,Math.round(w)); cols[i].style.width=W[c[1]]+'px'; toplam(); };
+  const kaydetW=()=>{ try{ localStorage.setItem('lsv_w',JSON.stringify(W)); }catch(e){} };
+  toplam();
+  tb.append(el('colgroup',{},el('col',{style:'width:28px'}),el('col',{style:'width:47px'}),...cols));
+  tb.append(el('thead',{},el('tr',{},el('th',{}),el('th',{}),...LSV_COLS.map((c,i)=>el('th',{},c[0],
+    el('span',{class:'lsv-rz',title:'Sürükle: genişlet/daralt · Çift tık: içeriğe sığdır',
+      onmousedown:e=>{ e.preventDefault(); e.stopPropagation(); const x0=e.clientX, w0=wOf(c); document.body.style.cursor='col-resize';
+        const mv=ev=>setW(i,w0+ev.clientX-x0);
+        const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); document.body.style.cursor=''; kaydetW(); };
+        document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); },
+      ondblclick:e=>{ e.stopPropagation(); const cv=document.createElement('canvas').getContext('2d'); cv.font='12.5px "Segoe UI",Tahoma,Arial,sans-serif';
+        let m=0; _LSV.rows.forEach(r=>{ const v=r[c[1]]; if(v!=null) m=Math.max(m,cv.measureText(c[2]==='n'?lsvNum(v):String(v)).width); });
+        setW(i,Math.max(60,m+(c[2]==='d'?28:14))); kaydetW(); }}))))));
   const body=el('tbody');
   rows.forEach((r,i)=>{
     const tds=LSV_COLS.map(([,f,t])=>{
