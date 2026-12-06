@@ -125,7 +125,7 @@ function lsvExcel(){
   const etSt={font:{...font,bold:true},fill:{fgColor:{rgb:'F2F2F2'}},border:kenar,alignment:{vertical:'center',wrapText:true}};
   const deSt={font,border:kenar,alignment:{vertical:'center',wrapText:true}};
   ANTET.forEach((satir,i)=>satir.forEach((k,j)=>{ const c=j*5, r=2+i; if(c+4>=N) return;
-    birlestir(r,c,c+1,k,etSt); birlestir(r,c+2,c+4,H[k]||'',deSt); }));
+    birlestir(r,c,c+1,k,etSt); birlestir(r,c+2,j===satir.length-1?N-1:c+4,H[k]||'',deSt); }));   // son alan tablonun sağ kenarına kadar
   // 8. satır: sütun başlıkları, 9. satırdan itibaren veriler
   const R0=7;
   const bSt={font:{...font,bold:true},fill:{fgColor:{rgb:'D9D9D9'}},border:kenar,alignment:{horizontal:'center',vertical:'center',wrapText:true}};
