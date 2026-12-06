@@ -49,6 +49,7 @@ function lsvCss(){
 .lsv-rnl{grid-column:11;text-align:right}
 .lsv-gw{flex:1;overflow:auto;margin:0 10px;border:1px solid #a9a9a9;border-bottom:0;background:#fff;min-height:120px}
 #lsvOv table.lsv-g{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12.5px}
+#lsvOv .lsv-g th.srt{cursor:pointer}#lsvOv .lsv-g th.srt:hover{background:#f0f5fb}#lsvOv .lsv-g th .lsv-ok{color:#3c6fc8;font-size:10px}
 #lsvOv .lsv-g th .lsv-rz{position:absolute;top:0;right:-3px;width:7px;height:100%;cursor:col-resize;z-index:3}
 #lsvOv .lsv-g th .lsv-rz:hover{background:rgba(60,111,200,.25)}
 #lsvOv .lsv-g th{position:sticky;top:0;background:#fff;color:#5f5f5f;font-weight:400;font-size:12.5px;text-transform:none;letter-spacing:0;border-right:1px solid #dcdcdc;border-bottom:1px solid #c6c6c6;padding:2px 4px;height:74px;text-align:center;vertical-align:middle;z-index:2;white-space:normal;line-height:16px}
@@ -83,7 +84,8 @@ async function lsvLoad(sc){
   let rows=r1.data||[]; const H=(r2&&r2.data)||{};
   if(!rows.length){ const {data,error}=await sb.from('control_plan_items').select('*').eq('stock_code',sc); if(error) throw error; rows=lsvFromItems(data||[]); }
   const r0=rows[0]||{}; const lp=(_LSV.list||[]).find(p=>p.stock_code===sc)||{};
-  _LSV.sc=sc; _LSV.rows=rows; _LSV.sel=0;
+  rows.forEach((r,i)=>r._i=i);   // LeanSys sırası (sıralamayı kaldırınca geri dönülür)
+  _LSV.sc=sc; _LSV.rows=rows; _LSV.sel=0; lsvSirala();
   _LSV.hdr={ 'Stok Kodu':sc, 'Stok Adı':r0.stok_adi||lp.stock_name||'', 'Kontrol Planı No':r0.plan_no||H.plan_no||'',
     'Cari Kartı':r0.cari_adi||H.customer||'', 'Kontrol Tipi':r0.tip||H.control_type||'', 'Revizyon No':r0.rev_no||H.rev_no||'',
     'İlgili Kişi':r0.ilgili_kisi||H.contact||'', 'Çekirdek Takım':r0.cekirdek_takim||H.core_team||'', 'Plan Onay Tarihi':fmtDate(r0.plan_onay||H.plan_approve_date),
@@ -121,11 +123,27 @@ async function lsvAc(sc){
   try{ await lsvLoad(sc); }catch(e){ ov.innerHTML=''; ov.append(el('div',{class:'lsv-title'},el('div',{class:'t'},'Kontrol Planı'),el('button',{class:'lsv-x',onclick:lsvKapat},'✕')),el('div',{style:'padding:30px;color:#c00'},'Okunamadı: '+(e.message||String(e)))); return; }
   lsvCiz();
 }
+// başlığa tıkla: artan → azalan → LeanSys sırası (sıralama tarayıcıda kalır, veriye dokunmaz)
+_LSV.sort=null;
+function lsvSirala(){
+  const S=_LSV.sort, rows=_LSV.rows;
+  if(!S){ rows.sort((a,b)=>a._i-b._i); return; }
+  const col=LSV_COLS.find(c=>c[1]===S.f), sayi=col&&(col[2]==='n'||col[2]==='c'||S.f==='op_no');
+  const bos=v=>v==null||v==='';
+  rows.sort((a,b)=>{ const x=a[S.f], y=b[S.f];
+    if(bos(x)||bos(y)) return bos(x)&&bos(y)?a._i-b._i:(bos(x)?1:-1);   // boşlar hep sonda
+    const r=sayi&&!isNaN(Number(x))&&!isNaN(Number(y)) ? Number(x)-Number(y) : String(x).localeCompare(String(y),'tr',{numeric:true,sensitivity:'base'});
+    return (r*S.dir)||(a._i-b._i); });
+}
+function lsvBaslikTik(f){
+  const S=_LSV.sort; _LSV.sort = !S||S.f!==f ? {f,dir:1} : S.dir===1 ? {f,dir:-1} : null;
+  lsvSirala(); const gw=$('#lsvOv .lsv-gw'), sl=gw?gw.scrollLeft:0; lsvCiz(); const g2=$('#lsvOv .lsv-gw'); if(g2) g2.scrollLeft=sl;
+}
 function lsvCiz(){
   const ov=$('#lsvOv'); if(!ov) return; ov.innerHTML='';
   const H=_LSV.hdr, rows=_LSV.rows, sc=_LSV.sc;
   ov.append(el('div',{class:'lsv-title'},el('span',{},'Kalite Kontrol · salt görünüm'),
-    el('div',{class:'t'},`Kontrol Planı (${sc}) - `,el('span',{},'LeanSys görünümü')),
+    el('div',{class:'t'},`Kontrol Planı (${sc})`),
     el('button',{class:'lsv-x',title:'Kapat (Esc)',onclick:lsvKapat},'✕')));
   ov.append(el('div',{class:'lsv-tabs'},el('div',{class:'lsv-tab on'},`Kontrol Planı (${sc})`,el('i',{style:'cursor:pointer',title:'Kapat',onclick:lsvKapat},'✕'))));
   const B=(i,t,fn)=>el('button',{disabled:!fn,title:fn?t:'Bu görünümde kullanılamaz (salt görünüm)',onclick:fn||null},el('span',{class:'i'},i),t);
@@ -160,8 +178,9 @@ function lsvCiz(){
   const kaydetW=()=>{ try{ localStorage.setItem('lsv_w',JSON.stringify(W)); }catch(e){} };
   toplam();
   tb.append(el('colgroup',{},el('col',{style:'width:28px'}),el('col',{style:'width:47px'}),...cols));
-  tb.append(el('thead',{},el('tr',{},el('th',{}),el('th',{}),...LSV_COLS.map((c,i)=>el('th',{},c[0],
-    el('span',{class:'lsv-rz',title:'Sürükle: genişlet/daralt · Çift tık: içeriğe sığdır',
+  tb.append(el('thead',{},el('tr',{},el('th',{}),el('th',{}),...LSV_COLS.map((c,i)=>el('th',{class:'srt',title:'Tıkla: sırala (artan / azalan / LeanSys sırası)',onclick:()=>lsvBaslikTik(c[1])},c[0],
+    _LSV.sort&&_LSV.sort.f===c[1]?el('span',{class:'lsv-ok'},_LSV.sort.dir===1?' ▲':' ▼'):'',
+    el('span',{class:'lsv-rz',title:'Sürükle: genişlet/daralt · Çift tık: içeriğe sığdır',onclick:e=>e.stopPropagation(),
       onmousedown:e=>{ e.preventDefault(); e.stopPropagation(); const x0=e.clientX, w0=wOf(c); document.body.style.cursor='col-resize';
         const mv=ev=>setW(i,w0+ev.clientX-x0);
         const up=()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); document.body.style.cursor=''; kaydetW(); };
