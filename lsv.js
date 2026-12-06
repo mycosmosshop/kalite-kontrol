@@ -35,8 +35,8 @@ function lsvCss(){
 .lsv-tab.on{background:#fff;color:#000}.lsv-tab i{font-style:normal;color:#888;font-size:11px}
 .lsv-tb{display:flex;align-items:stretch;background:#fff;border-bottom:1px solid #dadada;padding:4px 6px 3px;flex:none;overflow-x:auto}
 .lsv-tb button{background:none;border:1px solid transparent;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;padding:2px 8px;font:14.5px "Segoe UI",Tahoma,sans-serif;color:#1e1e1e;cursor:pointer;white-space:nowrap}
-.lsv-tb button .i{font-size:30px;line-height:38px}
-.lsv-tb button:disabled{color:#8c8c8c;cursor:default}.lsv-tb button:disabled .i{filter:grayscale(1);opacity:.4}
+.lsv-tb button .i{height:38px;display:flex;align-items:center}
+.lsv-tb button:disabled{color:#1e1e1e;cursor:default}.lsv-tb button.gri{color:#8c8c8c}
 .lsv-tb button:not(:disabled):hover{background:#e5f1fb;border-color:#cce4f7}
 .lsv-sep{width:1px;background:#dadada;margin:4px 6px}
 .lsv-hdr{display:grid;grid-template-columns:auto minmax(120px,190px) auto minmax(130px,215px) auto minmax(150px,245px) auto minmax(110px,150px) auto minmax(110px,150px) minmax(150px,1fr);gap:5px 5px;align-items:center;padding:8px 10px 7px;flex:none;white-space:nowrap}
@@ -123,6 +123,26 @@ async function lsvAc(sc){
   try{ await lsvLoad(sc); }catch(e){ ov.innerHTML=''; ov.append(el('div',{class:'lsv-title'},el('div',{class:'t'},'Kontrol Planı'),el('button',{class:'lsv-x',onclick:lsvKapat},'✕')),el('div',{style:'padding:30px;color:#c00'},'Okunamadı: '+(e.message||String(e)))); return; }
   lsvCiz();
 }
+// araç çubuğu sembolleri (32×32, LeanSys düğmelerine benzer renkli çizimler)
+const LSV_IC=(()=>{
+  const doc='<path d="M7 3h12l6 6v20H7z" fill="#fff" stroke="#8a9bb0" stroke-width="1.4"/><path d="M19 3v6h6" fill="#e3e9f1" stroke="#8a9bb0" stroke-width="1.4"/>';
+  const prn=(x)=>'<rect x="9" y="4" width="14" height="9" fill="#fff" stroke="#7d8796"/><rect x="4" y="12" width="24" height="11" rx="2" fill="#6a63c0"/><rect x="4" y="12" width="24" height="4" rx="2" fill="#8c86d8"/><rect x="9" y="19" width="14" height="10" fill="#fff" stroke="#7d8796"/><path d="M11 22h10M11 25h8" stroke="#9aa3ae"/>'+(x||'');
+  const S=b=>'<svg viewBox="0 0 32 32" width="34" height="34">'+b+'</svg>';
+  return {
+    yeni:S(doc+'<circle cx="21" cy="23" r="6.5" fill="#2f7fd8"/><path d="M21 19.5v7M17.5 23h7" stroke="#fff" stroke-width="2"/>'),
+    kaydet:S('<path d="M4 4h20l4 4v20H4z" fill="#3b6fb6"/><rect x="9" y="4" width="13" height="8" fill="#e8eef7"/><rect x="18" y="5.5" width="2.5" height="5" fill="#3b6fb6"/><rect x="8" y="17" width="16" height="11" fill="#fff"/><path d="M10 20h12M10 23h12" stroke="#b9c6d8"/>'),
+    sil:S('<path d="M7 7l18 18M25 7L7 25" stroke="#e0352b" stroke-width="5" stroke-linecap="round"/>'),
+    kopyala:S('<path d="M4 2h11l4 4v16H4z" fill="#fff" stroke="#8a9bb0" stroke-width="1.3"/><path d="M12 9h11l5 5v16H12z" fill="#fff" stroke="#8a9bb0" stroke-width="1.3"/><path d="M15 17h9M15 20h9M15 23h9M15 26h6" stroke="#b6c1cf"/>'),
+    yapistir:S('<rect x="5" y="6" width="20" height="23" rx="2" fill="#c9c9c9"/><rect x="10" y="3" width="10" height="6" rx="1.5" fill="#a9a9a9"/><path d="M13 13h13l3 3v14H13z" fill="#ececec" stroke="#b5b5b5"/>'),
+    tolerans:S('<rect x="3" y="5" width="24" height="20" fill="#fff" stroke="#6f8fb8"/><rect x="3" y="5" width="24" height="5" fill="#5b8fd0"/><path d="M3 15h24M3 20h24M11 10v15M19 10v15" stroke="#9fb4cf"/><path d="M18 27l9-11 3 2.5-9 11-4 1z" fill="#f1a33a" stroke="#b56e10" stroke-width=".8"/>'),
+    guncelle:S('<path d="M26 16a10 10 0 1 1-3-7.1" fill="none" stroke="#3fa34d" stroke-width="4.5" stroke-linecap="round"/><path d="M20 3l7 1.5-1.5 7z" fill="#3fa34d"/>'),
+    yazdir:S(prn()),
+    hizli:S(prn('<circle cx="24" cy="8" r="6" fill="#38a84a"/><path d="M21 8l2.2 2.2L27 6" stroke="#fff" stroke-width="2" fill="none"/>')),
+    onizleme:S(doc+'<circle cx="17" cy="16" r="6" fill="#d6ecfb" stroke="#2f7fd8" stroke-width="2.5"/><path d="M21.5 20.5l6 6" stroke="#2f7fd8" stroke-width="3.5" stroke-linecap="round"/>'),
+    excelIc:S('<path d="M2 8h10l3 3h15v17H2z" fill="#e3a72f"/><path d="M2 13h28v15H2z" fill="#f7c95c"/><path d="M16 4v10M12 10l4 4 4-4" stroke="#2f7fd8" stroke-width="2.4" fill="none"/>'),
+    excelDis:S(doc.replace('M7 3h12l6 6v20H7z','M10 3h12l6 6v20H10z').replace('M19 3v6h6','M22 3v6h6')+'<rect x="2" y="5" width="15" height="8" fill="#1f8a45"/><text x="9.5" y="11.6" font-size="6.2" font-family="Arial" font-weight="700" fill="#fff" text-anchor="middle">XLSX</text><rect x="14" y="20" width="12" height="9" rx="1" fill="#3b6fb6"/><rect x="16.5" y="20" width="7" height="3.5" fill="#e8eef7"/>')
+  };
+})();
 // başlığa tıkla: artan → azalan → LeanSys sırası (sıralama tarayıcıda kalır, veriye dokunmaz)
 _LSV.sort=null;
 function lsvSirala(){
@@ -146,13 +166,13 @@ function lsvCiz(){
     el('div',{class:'t'},`Kontrol Planı (${sc})`),
     el('button',{class:'lsv-x',title:'Kapat (Esc)',onclick:lsvKapat},'✕')));
   ov.append(el('div',{class:'lsv-tabs'},el('div',{class:'lsv-tab on'},`Kontrol Planı (${sc})`,el('i',{style:'cursor:pointer',title:'Kapat',onclick:lsvKapat},'✕'))));
-  const B=(i,t,fn)=>el('button',{disabled:!fn,title:fn?t:'Bu görünümde kullanılamaz (salt görünüm)',onclick:fn||null},el('span',{class:'i'},i),t);
+  const B=(i,t,fn)=>el('button',{disabled:!fn,title:fn?t:'Bu görünümde kullanılamaz (salt görünüm)',onclick:fn||null},el('span',{class:'i',html:LSV_IC[i]}),t);
   ov.append(el('div',{class:'lsv-tb'},
-    B('📄','Yeni'),B('💾','Kaydet'),B('❌','Sil'),el('div',{class:'lsv-sep'}),
-    B('📑','Kopyala'),B('📋','Yapıştır'),el('div',{class:'lsv-sep'}),
-    B('📐','Tolerans Tablosu'),B('🔄','Toleransları Güncelle'),el('div',{class:'lsv-sep'}),
-    B('🖨️','Yazdır',lsvYazdir),B('🖨️','Hızlı Yazdır',lsvYazdir),B('🔍','Önizleme',lsvYazdir),el('div',{class:'lsv-sep'}),
-    B('📂','Excel’den İçeri Aktar'),B('📊','Excel Dışarı Aktar',lsvExcel)));
+    B('yeni','Yeni'),B('kaydet','Kaydet'),B('sil','Sil'),el('div',{class:'lsv-sep'}),
+    B('kopyala','Kopyala'),(b=>(b.classList.add('gri'),b))(B('yapistir','Yapıştır')),el('div',{class:'lsv-sep'}),
+    B('tolerans','Tolerans Tablosu'),B('guncelle','Toleransları Güncelle'),el('div',{class:'lsv-sep'}),
+    B('yazdir','Yazdır',lsvYazdir),B('hizli','Hızlı Yazdır',lsvYazdir),B('onizleme','Önizleme',lsvYazdir),el('div',{class:'lsv-sep'}),
+    B('excelIc','Excel’den İçeri Aktar'),B('excelDis','Excel Dışarı Aktar',lsvExcel)));
   // antet: 3 satır × 5 alan + sağda Revizyon Nedeni
   const F=(k,cls)=>el('div',{class:'lsv-f'+(cls?' '+cls:''),title:H[k]||''},H[k]||'');
   const dl=el('datalist',{id:'lsvDl'}); (_LSV.list||[]).slice(0,5000).forEach(p=>dl.append(el('option',{value:p.stock_code},p.stock_name||'')));
