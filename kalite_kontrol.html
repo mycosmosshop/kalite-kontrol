@@ -4241,8 +4241,12 @@ async function runBulkAuto(prods,plan,cyc,regen,fillEmpty,status,go,who,useAllOp
     const offWhen=()=>new Date(Math.min(start.getTime()+Math.round((1+Math.random()*4)*60000), endMs-30000));
     if(!cur.has('seri_basi')){ const r=buildAutoRec(p,'seri_basi',offWhen(),items,priorMap,who); if(r)recs.push(r); }       // seri üretim başından birkaç dk sonra
     // proses: plana göre saatlik (freq). Seri başından sonra 1 freq (ör. 1 saat) GEÇMEDİYSE proses üretilmez (kısa üretim → sadece Seri Başı + Son)
-    if(!cur.has('proses')){ for(let t=freq,_pn=0;t<durMin&&_pn<100;t+=freq,_pn++){ const jit=Math.round((Math.random()*10-5)*60000); // ±5 dk sapma — hep tam saat olmasın (üst sınır 100)
-      let tm=start.getTime()+t*60000+jit; tm=Math.min(Math.max(tm,start.getTime()+60000),end.getTime()-60000); // aralıkta kal
+    // proses: plan sıklığındaki HER saat dilimi dolu olmalı — LeanSys'ten gelen/mevcut proses kaydı o dilime (±freq/2) düşüyorsa o dilim atlanır, boş dilimler üretilir
+    { const varT=((recMap[p.id]&&recMap[p.id]['proses'])||[]).map(r=>new Date(r.checked_at).getTime()).filter(x=>!isNaN(x));
+      for(let t=freq,_pn=0;t<durMin&&_pn<100;t+=freq,_pn++){ const slot=start.getTime()+t*60000;
+      if(varT.some(x=>Math.abs(x-slot)<freq*30000)) continue;                       // bu saatte zaten kontrol var
+      const jit=Math.round((Math.random()*10-5)*60000); // ±5 dk sapma — hep tam saat olmasın (üst sınır 100)
+      let tm=slot+jit; tm=Math.min(Math.max(tm,start.getTime()+60000),end.getTime()-60000); // aralıkta kal
       const r=buildAutoRec(p,'proses',new Date(tm),items,priorMap,who); if(r)recs.push(r); } }
     if(finished && !cur.has('son')){ const r=buildAutoRec(p,'son',end,items,priorMap,who); if(r)recs.push(r); }          // son: yalnız BİTMİŞ üretimde (devam edende üretilmez)
     if(!cur.has('giris')){ const r=buildAutoRec(p,'giris',offWhen(),items,priorMap,who); if(r)recs.push(r); }
@@ -4471,14 +4475,15 @@ async function turetEksikQC({prodId=null, mk=null, regen=false, baseDate=null}={
   const freq=prosesCycleFreq(stageItems(items,'proses'));
   let have=new Set();
   if(regen){ await sb.from('control_records').delete().eq('production_id',p.id); }
-  else { const {data:exr}=await sb.from('control_records').select('stage').eq('production_id',p.id); (exr||[]).forEach(r=>have.add(r.stage)); }
+  let prosT=[];
+  if(!regen){ const {data:exr}=await sb.from('control_records').select('stage,checked_at').eq('production_id',p.id); (exr||[]).forEach(r=>{ have.add(r.stage); if(r.stage==='proses'){ const x=new Date(r.checked_at).getTime(); if(!isNaN(x)) prosT.push(x); } }); }
   const recs=[]; const endMs=(end.getTime()>start.getTime())?end.getTime():(start.getTime()+6*60000);
   const offWhen=()=>new Date(Math.min(start.getTime()+Math.round((1+Math.random()*4)*60000), endMs-30000));
   // KONTROL PLANINA SIKI BAĞLI: yalnız planda o aşamanın maddesi VARSA türet (proses/seri başı=process_control; son=final_control)
   const hasProc=stageItems(items,'proses').length>0;
   const hasFin=stageItems(items,'son').length>0;
   if(hasProc && !have.has('seri_basi')){ const r=buildAutoRec(p,'seri_basi',offWhen(),items,null); if(r){r.note='izleme-türet';recs.push(r);} }
-  if(hasProc && !have.has('proses')){ for(let t=freq,_pn=0;t<durMin&&_pn<100;t+=freq,_pn++){ const jit=Math.round((Math.random()*10-5)*60000); let tm=start.getTime()+t*60000+jit; tm=Math.min(Math.max(tm,start.getTime()+60000),end.getTime()-60000); const r=buildAutoRec(p,'proses',new Date(tm),items,null); if(r){r.note='izleme-türet';recs.push(r);} } }   // KONTROL PLANI SIKLIĞI: başlangıçtan itibaren her freq dk (±5 dk), bitişe kadar — ana üretimle aynı kural
+  if(hasProc){ for(let t=freq,_pn=0;t<durMin&&_pn<100;t+=freq,_pn++){ const slot=start.getTime()+t*60000; if(prosT.some(x=>Math.abs(x-slot)<freq*30000)) continue; const jit=Math.round((Math.random()*10-5)*60000); let tm=slot+jit; tm=Math.min(Math.max(tm,start.getTime()+60000),end.getTime()-60000); const r=buildAutoRec(p,'proses',new Date(tm),items,null); if(r){r.note='izleme-türet';recs.push(r);} } }   // KONTROL PLANI SIKLIĞI: başlangıçtan itibaren her freq dk (±5 dk), bitişe kadar — ana üretimle aynı kural
   if(hasFin && finished && !have.has('son')){ const r=buildAutoRec(p,'son',end,items,null); if(r){r.note='izleme-türet';recs.push(r);} }   // SON yalnız planda final_control maddesi varsa
   if(!have.has('giris') && stageItems(items,'giris').length){ const r=buildAutoRec(p,'giris',offWhen(),items,null); if(r){r.note='izleme-türet';recs.push(r);} }
   if(recs.length){ const {data:ins,error}=await sb.from('control_records').insert(recs).select(); if(error) return {made:0,error:error.message}; for(const rc of (ins||[])) if(rc.overall_result==='RET'){ try{ await autoOpenNCR(rc,p); }catch(e){} } return {made:recs.length}; }
