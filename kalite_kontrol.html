@@ -665,7 +665,8 @@ const MACHINE_GROUP_MAP = {
   "910.5.972":"BURSA NON WOVEN PROSESI", "910.5.978":"ADANA SUBESI", "910.5.979":"ADANA SUBESI", "910.5.980":"ADANA SUBESI", "910.55.702":"ANKARA SUBESI",
   "910.5.501":"HENDEK SUBESI", "910.5.502":"HENDEK SUBESI", "910.5.503":"HENDEK SUBESI", "910.5.504":"HENDEK SUBESI", "910.5.505":"HENDEK SUBESI", "910.5.506":"HENDEK SUBESI", "910.5.507":"HENDEK SUBESI", "910.5.508":"HENDEK SUBESI"   // Hendek (LeanSys SBT060, 09.12.2026)
 };
-function machineGroupOf(code){ return MACHINE_GROUP_MAP[String(code||'').trim()] || ''; }
+// Üretim (nesne) verilirse: iş emri Hendek şubesindeyse HENDEK SUBESI — Hendek OKP üretimleri LeanSys'te Veliköy OKP makine koduyla (910.5.160/162) giriliyor
+function machineGroupOf(x){ if(x&&typeof x==='object'){ if(String((x.raw&&x.raw.sube)||'').toLowerCase()==='hendek') return 'HENDEK SUBESI'; x=x.machine_code; } return MACHINE_GROUP_MAP[String(x||'').trim()] || ''; }
 // NOT: grup -> makine kodlari haritasi (GROUP_CODES) aşağıda, Kontrol Kayıtları bölümünde
 // bir kez tanımlı; burada da (renderUretimler çalışma anında) kullanılır.
 function ufDate(p){ return p.prod_date || (p.start_time?String(p.start_time).slice(0,10):''); }
@@ -674,7 +675,7 @@ function matchesUF(p){
   if(ids.length) return ids.some(x=>String(x)===String(p.id));   // izlenebilirlikten "Üretim listesinde gör" → YALNIZ bu op üretimleri
   const d=ufDate(p);
   if(URETIM_FILT.stock && p.stock_code!==URETIM_FILT.stock) return false;
-  if(URETIM_FILT.group && machineGroupOf(p.machine_code)!==URETIM_FILT.group) return false;
+  if(URETIM_FILT.group && machineGroupOf(p)!==URETIM_FILT.group) return false;
   if(URETIM_FILT.machine && p.machine_code!==URETIM_FILT.machine) return false;
   if(URETIM_FILT.start && d && d<URETIM_FILT.start) return false;
   if(URETIM_FILT.end && d && d>URETIM_FILT.end) return false;
@@ -1515,9 +1516,9 @@ async function renderUretimler(){
   }
   // stats + filtreler (tarih + stok kodu)
   // stok listesi seçili GRUP/MAKİNE kapsamına daralır (ör. Eskişehir seçiliyken yalnız orada üretilen kodlar)
-  const _scope=PRODS.filter(p=>(!URETIM_FILT.group||machineGroupOf(p.machine_code)===URETIM_FILT.group)&&(!URETIM_FILT.machine||p.machine_code===URETIM_FILT.machine));
+  const _scope=PRODS.filter(p=>(!URETIM_FILT.group||machineGroupOf(p)===URETIM_FILT.group)&&(!URETIM_FILT.machine||p.machine_code===URETIM_FILT.machine));
   const stockSet=[...new Set(_scope.map(p=>p.stock_code).filter(Boolean))];
-  const groupSet=[...new Set(PRODS.map(p=>machineGroupOf(p.machine_code)).filter(Boolean))].sort();
+  const groupSet=[...new Set(PRODS.map(p=>machineGroupOf(p)).filter(Boolean))].sort();
   const machineSet=[...new Map(PRODS.filter(p=>p.machine_code).map(p=>[p.machine_code,p.machine_name||''])).entries()].sort((a,b)=>String(a[1]||a[0]).localeCompare(String(b[1]||b[0]),'tr'));
   const filtered=PRODS.filter(matchesUF);
   const aktifFiltre=(URETIM_FILT.ids&&URETIM_FILT.ids.length)||URETIM_FILT.start||URETIM_FILT.end||URETIM_FILT.stock||URETIM_FILT.group||URETIM_FILT.machine;
@@ -1625,7 +1626,7 @@ function buildProdTable(rows){
   tb.append(body); return tb;
 }
 function prodRow(p){
-  const _grp=machineGroupOf(p.machine_code);
+  const _grp=machineGroupOf(p);
   return el('tr',{'data-s':(`${p.machine_name} ${p.stock_code} ${p.stock_name} ${p.operator} ${p.customer||''} ${p.work_order||''} ${_grp}`).toLowerCase(),'data-qty':(Number(p.quantity)>0?'1':'0')},
     el('td',{},el('input',{type:'checkbox',class:'prodChk','data-id':p.id})),
     el('td',{'data-col':'tarih'},fmtDate(p.prod_date)),
@@ -6021,9 +6022,9 @@ async function renderKayitlar(){
   // filtreler — stok kodu artık DROPDOWN (anında filtreler, kod bazlı)
   // TÜM üretimlerden kod+makine (kodP) — hazır değilse filtreler sonra dolar
   const _kc=_kayitKodCache||[];
-  const grupSet=[...new Set([..._kc.map(p=>machineGroupOf(p.machine_code)),KAYIT_FILT.group].filter(Boolean))].sort();
+  const grupSet=[...new Set([..._kc.map(p=>machineGroupOf(p)),KAYIT_FILT.group].filter(Boolean))].sort();
   let stocks=[...new Set(_kc
-      .filter(p=>!KAYIT_FILT.group||machineGroupOf(p.machine_code)===KAYIT_FILT.group)
+      .filter(p=>!KAYIT_FILT.group||machineGroupOf(p)===KAYIT_FILT.group)
       .map(p=>p.stock_code).filter(Boolean))].sort();
   // ŞUBE (makine grubu) filtresi
   const grupSel=el('select',{class:'inp',style:'min-width:170px',onchange:e=>{KAYIT_FILT.group=e.target.value;KAYIT_FILT.stock='';renderKayitlar();}});
@@ -6057,8 +6058,8 @@ async function renderKayitlar(){
   );
   root.append(filt);
   if(kodP) kodP.then(()=>{ if(tok!==_kayitTok) return; const kc=_kayitKodCache||[];
-    [...new Set(kc.map(p=>machineGroupOf(p.machine_code)).filter(Boolean))].sort().forEach(g=>{ if(![...grupSel.options].some(o=>o.value===g)) grupSel.append(el('option',{value:g},g)); });
-    stocks=[...new Set(kc.filter(p=>!KAYIT_FILT.group||machineGroupOf(p.machine_code)===KAYIT_FILT.group).map(p=>p.stock_code).filter(Boolean))].sort();
+    [...new Set(kc.map(p=>machineGroupOf(p)).filter(Boolean))].sort().forEach(g=>{ if(![...grupSel.options].some(o=>o.value===g)) grupSel.append(el('option',{value:g},g)); });
+    stocks=[...new Set(kc.filter(p=>!KAYIT_FILT.group||machineGroupOf(p)===KAYIT_FILT.group).map(p=>p.stock_code).filter(Boolean))].sort();
     dl.innerHTML=''; stocks.forEach(x=>dl.append(el('option',{value:x}))); stockSel.placeholder='🔍 kod yaz/seç ('+stocks.length+')'; });
   const uyari=el('div'); root.append(uyari);
   if(kesildi) root.append(el('div',{class:'msg err',html:'⚠ En yeni <b>'+recs.length+'</b> kayıt gösteriliyor (tavan). Tümü için <b>tarih aralığı</b>, <b>şube</b> ya da <b>stok kodu</b> ile daralt.'}));
