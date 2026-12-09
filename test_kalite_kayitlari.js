@@ -49,7 +49,7 @@ const KOLON = new Function(js.slice(js.indexOf('const KOLON='), js.indexOf('cons
 assert.deepStrictEqual(KOLON.giris.map(k => k[0]), ['Evrak No', 'Tarih', 'Stok Kodu', 'Stok Adı', 'Cari', 'Miktar', 'Birim', 'Kontrol']);
 assert.deepStrictEqual(KOLON.giris.filter(k => k[2]).map(k => k[1]), ['evrak', 'tarih', 'stok', 'birim', 'kontrolNo'], 'girişte mavi sütunlar LeanSys gibi');
 assert.deepStrictEqual(KOLON.uretim.filter(k => k[2]).map(k => k[1]), ['vardiya', 'birim'], 'üretimde yalnız Vardiya ve Birim mavi');
-assert.deepStrictEqual(KOLON.uretim.map(k => k[0]), ['⚑', 'Tarih', 'Vardiya', 'Cari', 'Stok Kodu', 'Stok Adı', 'Bölüm', 'Makine', 'Başlama', 'Bitiş', 'Üretim Miktarı', 'Birim']);
+assert.deepStrictEqual(KOLON.uretim.map(k => k[0]), ['⚑', 'Tarih', 'Vardiya', 'Cari', 'Stok Kodu', 'Stok Adı', 'Bölüm', 'Makine', 'Başlama', 'Bitiş', 'Kontrol Saati', 'Üretim Miktarı', 'Birim']);
 const OB = new Function(js.slice(js.indexOf('const OLCUM_BASLIK='), js.indexOf('async function olcumler(')) + 'return OLCUM_BASLIK;')();
 assert.deepStrictEqual(OB, ['Ölçülecek Değer', 'Alt Limit', 'Hedef', 'Üst Limit', 'Ölçüm', 'Uygunluk', 'Sonuç', 'Açıklama', 'Nitel Hedef', 'Örnekleme', 'Sıklık', 'Kontrol Eden']);
 assert(js.includes('class="loading">Kayıt yok</td>') && !/Kayıt yok\./.test(js) && !js.includes('Otomatik Kontrol Üret'), 'boş listede yalnız "Kayıt yok" yazmalı');

@@ -289,7 +289,7 @@ async function load(){
 // uretim: "Seri Başı Onayı Kontrol Kayıtları" ekranı (seri başı / proses / son aynı düzen)
 const KOLON={
   giris:[['Evrak No','evrak',1],['Tarih','tarih',1],['Stok Kodu','stok',1],['Stok Adı','ad'],['Cari','cari'],['Miktar','miktar'],['Birim','birim',1],['Kontrol','kontrolNo',1]],
-  uretim:[['⚑','bayrak'],['Tarih','tarih'],['Vardiya','vardiya',1],['Cari','cari'],['Stok Kodu','stok'],['Stok Adı','ad'],['Bölüm','bolum'],['Makine','makine'],['Başlama','bas'],['Bitiş','bit'],['Üretim Miktarı','miktar'],['Birim','birim',1]]
+  uretim:[['⚑','bayrak'],['Tarih','tarih'],['Vardiya','vardiya',1],['Cari','cari'],['Stok Kodu','stok'],['Stok Adı','ad'],['Bölüm','bolum'],['Makine','makine'],['Başlama','bas'],['Bitiş','bit'],['Kontrol Saati','kontrol'],['Üretim Miktarı','miktar'],['Birim','birim',1]]
 };
 const kolonlar=()=>KOLON[stage==='giris'?'giris':'uretim'];
 
@@ -303,7 +303,7 @@ function satir(r){
     bas:giris?'':fmtTimeWall(p.start_time), bit:giris?'':fmtTimeWall(p.end_time),
     miktar:giris?commaFmt(r.giris_miktar):commaFmt(p.quantity), birim:giris?(r.giris_birim||''):(p.unit||''),
     evrak:giris?(r.giris_irsaliye||''):'', kontrolNo:giris?String(r.mal_kabul_rec_id??''):'',
-    isemri:p.work_order||'', kontrol:fmtTime(r.checked_at), op:r.operator||'', rec:r
+    isemri:p.work_order||'', kontrol:fmtTimeWall(r.checked_at), op:r.operator||'', rec:r
   };
 }
 
