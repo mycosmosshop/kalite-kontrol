@@ -203,7 +203,8 @@ const deTr = s => String(s==null?'':s).replace(/[İıI]/g,'i').replace(/[Çç]/g
 const SUBE_ETIKET={eskisehir:'ESKISEHIR SUBESI',ankara:'ANKARA SUBESI',velikoy:'VELIKÖY SUBESI',hendek:'HENDEK SUBESI',bursa:'BURSA NON WOVEN PROSESI',adana:'ADANA SUBESI',cerkezkoy:'ÇERKEZKÖY TEKNIK'};
 // Bölüm: makine kodu → makine_grup (ERP operasyon kartı: üretim yeri makine_grup sütunundadır)
 let GROUP = {};
-function bolum(p){ if(!p) return ''; const g=GROUP[String(p.machine_code||'').trim()]; if(g) return g;
+function bolum(p){ if(!p) return ''; if(String((p.raw&&p.raw.sube)||'').toLowerCase()==='hendek') return 'HENDEK SUBESI';   // Hendek OKP: LeanSys'te Veliköy OKP makine koduyla giriliyor, iş emri şubesi Hendek
+  const g=GROUP[String(p.machine_code||'').trim()]; if(g) return g;
   const rs=p.raw&&p.raw.sube; if(rs) return SUBE_ETIKET[rs]||(rs.toUpperCase()+' SUBESI');   // LeanSys iş emri şubesi (senkron yazar)
   const m=deTr(p.machine_name).match(/eskisehir|ankara|velikoy|bursa|adana|cerkezkoy/); return m?SUBE_ETIKET[m[0]]:''; }
 
