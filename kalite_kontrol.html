@@ -1492,6 +1492,7 @@ async function renderUretimler(){
       let q=sb.from('productions').select('*').neq('sentetik',true).order('start_time',{ascending:false}).range(from,from+999);
       if(_f.stock) q=q.eq('stock_code',_f.stock);
       if(_f.machine) q=q.eq('machine_code',_f.machine);
+      else if(_f.group==='HENDEK SUBESI') q=q.or('machine_code.in.('+(GROUP_CODES[_f.group]||[]).join(',')+'),raw->>sube.eq.hendek');   // Hendek OKP: Veliköy OKP koduyla, iş emri şubesi Hendek
       else if(_f.group) q=q.in('machine_code',(GROUP_CODES[_f.group]||[' ']));   // şube = makine grubu
       if(_f.start) q=q.gte('prod_date',_f.start);
       if(_f.end)   q=q.lte('prod_date',_f.end);
