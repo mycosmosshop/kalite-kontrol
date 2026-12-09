@@ -4460,7 +4460,13 @@ async function turetEksikQC({prodId=null, mk=null, regen=false, baseDate=null}={
   if(!p.end_time){ if(end<=start) return {made:0,reason:'bitiş başlamadan önce'}; if(durMin<1)durMin=1; await sb.from('productions').update({end_time:end.toISOString(),duration_min:durMin}).eq('id',p.id); p.end_time=end.toISOString(); finished=true; }
   else if(durMin<0){ durMin+=1440; }
   const {data:plan}=await sb.from('control_plan_items').select('*').eq('stock_code',p.stock_code).eq('active',true);
-  const items=opItemsFor((plan||[]),p.op_no);
+  // İki rotalı planlarda üretimin MAKİNESİNİN rota adımındaki maddeler (op no tek başına iki rotayı karıştırır)
+  let items=[];
+  const {data:raw}=await sb.from('leansys_kontrol_plani').select('operasyon_id,operasyon_karti,op_no,olculecek,uretim_ekipman').eq('stok_kodu',p.stock_code);
+  const eq=routeStepFor(raw,p.machine_name,p.machine_code,p.op_no,null);
+  const rk=eq&&((raw||[]).find(x=>x.operasyon_id===eq.hid)||{}).operasyon_karti;   // Rota-1 / Rota-2 — aynı op+ad iki rotada varsa tek rotanınki
+  if(eq&&eq.names&&eq.names.size) items=(plan||[]).filter(it=>Number(it.op_no)===eq.op && eq.names.has(deTr(String(it.measure_name||'').trim())) && (!rk||!it.operasyon_karti||it.operasyon_karti===rk));
+  if(!items.length) items=opItemsFor((plan||[]),p.op_no);
   if(!items.length) return {made:0,reason:'plan yok'};
   const freq=prosesCycleFreq(stageItems(items,'proses'));
   let have=new Set();
