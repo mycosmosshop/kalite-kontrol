@@ -280,10 +280,6 @@ async function load(){
   const parca=[]; for(let i=0;i<ids.length;i+=300) parca.push(sb.from('productions').select(PCOLS).in('id',ids.slice(i,i+300)));
   (await Promise.all(parca)).forEach(({data:ps})=>(ps||[]).forEach(p=>PROD[p.id]=p));
   SAT=rows.map(satir);
-  // PROSES: Başlama/Bitiş o kontrolün kendi aralığı — bu kontrolün saati → aynı üretimin sonraki proses kontrolü (sonuncusu → üretim bitişi)
-  if(stage==='proses'){ const g={}; SAT.forEach(x=>{ const k=x.rec.production_id; if(k!=null)(g[k]=g[k]||[]).push(x); });
-    Object.values(g).forEach(l=>{ l.sort((a,b)=>String(a.rec.checked_at).localeCompare(String(b.rec.checked_at)));
-      l.forEach((x,i)=>{ x.bas=fmtTimeWall(x.rec.checked_at); const n=l[i+1]; x.bit=n?fmtTimeWall(n.rec.checked_at):fmtTimeWall((PROD[x.rec.production_id]||{}).end_time); }); }); }
   page=1; selId=null; render();
 }
 
@@ -293,7 +289,7 @@ async function load(){
 // uretim: "Seri Başı Onayı Kontrol Kayıtları" ekranı (seri başı / proses / son aynı düzen)
 const KOLON={
   giris:[['Evrak No','evrak',1],['Tarih','tarih',1],['Stok Kodu','stok',1],['Stok Adı','ad'],['Cari','cari'],['Miktar','miktar'],['Birim','birim',1],['Kontrol','kontrolNo',1]],
-  uretim:[['⚑','bayrak'],['Tarih','tarih'],['Vardiya','vardiya',1],['Cari','cari'],['Stok Kodu','stok'],['Stok Adı','ad'],['Bölüm','bolum'],['Makine','makine'],['Başlama','bas'],['Bitiş','bit'],['Üretim Miktarı','miktar'],['Birim','birim',1]]
+  uretim:[['⚑','bayrak'],['Tarih','tarih'],['Vardiya','vardiya',1],['Cari','cari'],['Stok Kodu','stok'],['Stok Adı','ad'],['Bölüm','bolum'],['Makine','makine'],['Başlama','bas'],['Bitiş','bit'],['Kontrol Saati','kontrol'],['Üretim Miktarı','miktar'],['Birim','birim',1]]
 };
 const kolonlar=()=>KOLON[stage==='giris'?'giris':'uretim'];
 
