@@ -3,7 +3,7 @@
 const fs = require('fs'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/kalite_kontrol.html', 'utf8').replace(/\r\n/g, '\n');
 const blok = html.slice(html.indexOf('const IZ_KANIT='), html.indexOf('// -- iz v2 sonu'));
-const { izV2mi, izV2Kutle, izV2PartiOk, izV2Ozet, izSonSevk, izV2Olcum, izV2Sayfalar, izV2Dokum, izGercek, izV2Tamamla, izIleriMi, izIleriSonuc, izSonLot } = new Function(blok + '\nreturn {izV2mi,izV2Kutle,izV2PartiOk,izV2Ozet,izSonSevk,izV2Olcum,izV2Sayfalar,izV2Dokum,izGercek,izV2Tamamla,izIleriMi,izIleriSonuc,izSonLot};')();
+const { izV2mi, izV2Kutle, izV2PartiOk, izV2Ozet, izSonSevk, izV2Olcum, izV2Sayfalar, izV2Sonuc, izV2Dokum, izGercek, izV2Tamamla, izIleriMi, izIleriSonuc, izSonLot, izUretimSuz, izUretimKey, izSevkGun } = new Function(blok + '\nreturn {izV2mi,izV2Kutle,izV2PartiOk,izV2Ozet,izSonSevk,izV2Olcum,izV2Sayfalar,izV2Sonuc,izV2Dokum,izGercek,izV2Tamamla,izIleriMi,izIleriSonuc,izSonLot,izUretimSuz,izUretimKey,izSevkGun};')();
 
 const iz = () => [
   { node_no: 1, parent_no: null, tur: 'sevk', tarih: '2026-10-14', ek: { v: 2, kanit: 'kesin' } },
@@ -81,4 +81,39 @@ assert.deepStrictEqual(ip.at(-1).satir.map(r => r[8]), [0, 0], 'giren = üretime
 for (const p of ip) p.satir.forEach(r => { assert.strictEqual(r.length, p.baslik.length, p.ad); assert(!r.some(c => c === undefined || /undefined|NaN/.test(String(c))), p.ad); });
 assert.strictEqual(izSonLot([{ sira: 1, tarih: '2026-12-01', musteri: 'X · henüz kullanılmadı' }, { sira: 2, tarih: '2026-11-01', musteri: 'X' }]).sira, 2);
 
-console.log('izleme v2: tamam');
+// üretim tarihi + makine (inkjet): süzgeç yazım farkını kabul eder, anahtar üretim gününü ve yükleme gününü taşır
+const us = [{ urun_kodu: 'URETIM:P', stok_adi: 'MP8 PAKETLEME|77|2026-08-17', seri: 'V26', sira: 1137, tarih: '2026-08-11' }, { urun_kodu: 'URETIM:P', stok_adi: 'OKP-2  KESME|78|', seri: null, tarih: '2026-08-11' }];
+assert.deepStrictEqual([izUretimSuz(us, 'mp 8').length, izUretimSuz(us, 'okp2')[0].stok_adi.slice(0, 5), izUretimSuz(us, '').length, izUretimSuz(us, 'MP4').length], [1, 'OKP-2', 2, 0]);
+assert.strictEqual(izUretimSuz([{ stok_adi: 'EIÇ EL ISÇILIGI|1|' }], 'eiç').length + izUretimSuz([{ stok_adi: 'EIÇ EL ISÇILIGI|1|' }], 'EİÇ').length, 2, 'İ/I farkı süzgeci bozmaz');
+assert.deepStrictEqual([izSevkGun({ ek: { uretim: { yukleme: '2026-12-16' }, gecis: { cikis: [{ tarih: '2026-12-15' }] } } }), izSevkGun({ ek: { uretim: { yukleme: '2026-10-13' } } })], [['2026-12-15'], ['2026-10-13']]);
+assert.strictEqual(izUretimKey('P', us[0]), 'uretim:P:V26:1137:77:2026-08-11:MP8 PAKETLEME:2026-08-17');
+// aynı Sanifoam irsaliyesi, iki ayrı yükleme günü: iki müşteri sevki de sayılır, tekrar toplanmaz
+const G = (p, c) => ({ node_no: p, parent_no: 1, tur: 'sevk', stok_kodu: 'P', irsaliye: 'V26/1', miktar: 5, ek: { v: 2, gecis: { yon: 'ileri', giris: { irs: 'S/1', kalan: 0 }, cikis: c.map(x => ({ irs: x, tarih: '2026-11-09', musteri: 'M', miktar: 5 })) } } });
+assert.deepStrictEqual(izIleriSonuc([G(2, ['IR6/1']), G(3, ['IR6/1', 'IR6/2'])]).sevk.map(s => [s.irs, s.miktar]), [['IR6/1', 5], ['IR6/2', 5]]);
+
+// kg: reçeteden alınan ürün ağırlığında fark yazılmaz; hammaddesinin kg'ı bilinmeyen ara plaka kendi kg'ıyla sayılır
+const rk = [{ node_no: 1, tur: 'uretim', miktar: 10, stok_kodu: 'P', ek: { denk: { cikti: 10, giren_kg: 20, cikti_kg: 20, cikti_recete: 1, cikti_kaynak: 'reçeteden', kalemler: [{ kod: '142.30', ihtiyac: 1, kg: 20 , formul: 'alt uretimin girdi toplami' }] } } },
+  { node_no: 2, parent_no: 1, tur: 'hammadde', stok_kodu: '142.30' }, { node_no: 3, parent_no: 2, tur: 'uretim', stok_kodu: '142.30', miktar: 1, ek: { denk: { giren_kg: 0, kalemler: [{ kod: '908', ihtiyac: 1, kg: null }] } } }];
+const rd = izV2Dokum(rk, rk[0]); assert.deepStrictEqual([rd.giren, rd.cikan, rd.fark, rd.eksik.length], [20, 20, null, 0]);
+rk[0].ek.denk.cikti_recete = null; rk[0].ek.denk.cikti_kg = 18; assert.deepStrictEqual([izV2Dokum(rk, rk[0]).fark, izV2Dokum(rk, rk[0]).kaynak], [2, 'reçeteden']);
+
+// kapak: hedef (miktar %100 ±2, süre 24 saat), sonuç, CAPA
+{ const kp = (y, bit, kanit) => izV2Sonuc([{ node_no: 1, tur: 'sevk', parent_no: null, ek: { v: 2, kapsam: { yuzde: y }, sure: { bas: '2026-01-01 10:00:00', bit } } }, { node_no: 2, parent_no: 1, tur: 'hammadde', stok_kodu: 'M', ek: { kanit } }]);
+  let s = kp(98, '2026-01-01 10:00:35', 'olasi'); assert.deepStrictEqual([s.sonuc, s.capa, s.sure], ['BAŞARILI', 'HAYIR', '35 sn']);
+  s = kp(97.9, '2026-01-01 10:00:35', 'olasi'); assert.deepStrictEqual([s.sonuc, s.capa], ['BAŞARISIZ', 'EVET']);
+  s = kp(100, '2026-01-02 10:00:01', 'olasi'); assert.deepStrictEqual([s.sonuc, s.capa], ['BAŞARISIZ', 'EVET'], '24 saat aşımı');
+  s = kp(100, '2026-01-01 10:00:35', 'yok'); assert.deepStrictEqual([s.sonuc, s.capa], ['KISMEN BAŞARILI', 'HAYIR']); assert(s.neden[0].includes('M')); }
+// kesim/kenar payı: 2,04 m² levhadan 108 adet 110x150 mm → %12,6; farktan ayrı gösterilir
+{ const u = { node_no: 1, parent_no: null, tur: 'uretim', stok_kodu: 'F', miktar: 108, ek: { v: 2, denk: { cikti_kg: 87, giren_kg: 100, parca: { en: 110, boy: 150, adet: 1, m2: 2.04 }, kalemler: [{ kod: 'X', ihtiyac: 1, birim: 'Kg', kg: 100 }] } } };
+  const d = izV2Dokum([u], u); assert.strictEqual(d.kesimYuzde.toFixed(1), '12.6'); assert.strictEqual(d.fark, 13); assert(Math.abs(d.kesim + d.acik - 13) < 1e-9 && d.acik < 0.4); }
+// aynı numaralı web ERP kayıtları: sentetik üretim, izleme-türet ve "Otomatik Üret" kayıtları listeye girmez
+(async () => {
+  const i = html.indexOf('  async function izNoErp('), kod = html.slice(i, html.indexOf('\n  }\n', i) + 4), g = html.match(/const izGercek=.*/)[0], olc = [{ samples: [{ value: 1, note: '' }] }];
+  const V = { productions: [{ id: 1, work_order: '2091160902', op_no: 3, stock_code: 'A' }, { id: 2, work_order: '2091160902', op_no: 2, stock_code: 'A', sentetik: true }], mal_kabul: [{ rec_id: 7, seri: 'GEA26SA', sira: 11595, stok_kodu: 'S' }, { rec_id: 8, seri: 'GEA26SA', sira: 1, stok_kodu: 'S' }],
+    control_records: [{ id: 1, stage: 'son', production_id: 1, vals: olc }, { id: 2, stage: 'son', production_id: 1, note: 'izleme-türet', vals: olc }, { id: 3, stage: 'son', production_id: 1, vals: [{ samples: [{ value: 1 }] }] }, { id: 4, stage: 'giris', mal_kabul_rec_id: 7, vals: olc }, { id: 5, stage: 'giris', mal_kabul_rec_id: 7, note: 'izleme-türet', vals: olc }] };
+  const sb = { from: t => { let d = V[t]; const q = { select: () => q, limit: () => q, in: (k, a) => { d = d.filter(x => a.includes(x[k])); return q; }, then: r => r({ data: d }) }; return q; } };
+  const metin = [], el = (t, a, ...c) => { c.forEach(x => typeof x === 'string' && metin.push(x)); return { append() {} }; };
+  await new Function('sb', 'el', 'esc', 'fmtDate', 'izNo', 'STAGES', 'izNoOut', 'kayitAc', 'openGirisRecord', g + '\n' + kod + '\nreturn izNoErp;')(sb, el, x => x, x => x, { urt: () => 'U', lot: () => 'L' }, { son: 'Son Kontrol' }, { append() {} }, () => { }, () => { })('GEA26SA/11595', [{ tur: 'uretim', work_order: '2091160902' }]);
+  const say = x => metin.filter(m => m === x).length; assert.deepStrictEqual([say('Üretim'), say('Son Kontrol'), say('Mal kabul'), say('GKK (giriş kalite)')], [1, 1, 1, 1]);
+  console.log('izleme v2: tamam');
+})().catch(e => { console.error(e); process.exit(1); });
