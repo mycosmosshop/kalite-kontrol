@@ -5456,7 +5456,9 @@ async function renderIzleme(root){
     // Yeniden çekme YALNIZCA: ilk kez (yok) ya da force (kilit açıkken 'Yeniden İzle').
     const {data:ex}=await sb.from('izleme_node').select('kilitli').eq('trace_key',key).limit(1);
     const varMi=ex&&ex.length;
-    if(varMi && !force){ if(ex[0].kilitli)toast('🔒 Kilitli iz yüklendi (değiştirmek için kilidi aç → Yeniden İzle).','ok'); loadTrace(key, irs, s); return; }
+    // yapılan her iz 📁 Kayıtlı izler listesinde satır olarak kalır (✕ Kaldır ile çıkar)
+    const listeyeAl=async()=>{ const {error}=await sb.from('izleme_node').update({kilitli:true}).eq('trace_key',key); if(error)toast('İz listeye eklenemedi: '+esc(error.message),'err'); await loadSaved(); };
+    if(varMi && !force){ if(!ex[0].kilitli)await listeyeAl(); else toast('🔒 Kilitli iz yüklendi (değiştirmek için kilidi aç → Yeniden İzle).','ok'); loadTrace(key, irs, s); return; }
     const {data:tart}=varMi?await sb.from('izleme_node').select('work_order,stok_kodu,ek->tartim').eq('trace_key',key).not('ek->tartim','is',null):{data:null};   // elle girilen tartımlar yeniden izlemede kaybolmasın
     out.innerHTML='<div class="card" style="color:var(--muted)">⏳ İz çıkarılıyor ('+esc(irs)+')… (LeanSys taranıyor)</div>';
     let res=null;
@@ -5466,9 +5468,8 @@ async function renderIzleme(root){
     }catch(e){ res=null; }
     if(!res){ out.innerHTML=''; toast('LeanSys ajanı kapalı/erişilemedi.','err'); return; }
     if(!res.ok){ out.innerHTML=''; toast('İzleme hatası: '+esc(res.error||'?'),'err'); return; }
-    // İLK türetmede otomatik KİLİTLE (yeniden çekildikçe değişmesin); kilidi açık yeniden çekmede kilitsiz kalır
-    if(!varMi){ try{ await sb.from('izleme_node').update({kilitli:true}).eq('trace_key',key); }catch(e){} }
     for(const x of (tart||[])){ const {data:yn}=await sb.from('izleme_node').select('node_no,ek').eq('trace_key',key).eq('work_order',x.work_order).eq('stok_kodu',x.stok_kodu).eq('tur','uretim'); for(const y of (yn||[]))await sb.from('izleme_node').update({ek:{...y.ek,tartim:x.tartim}}).eq('trace_key',key).eq('node_no',y.node_no); }
+    await listeyeAl();
     _izAutoTuret.delete(key);   // yeniden izlendi → otomatik türet TEKRAR çalışsın (yeni düğümler, ör. keçe artık ÜRETİM, op'ları türetilsin)
     loadTrace(key, irs, s);
   }
