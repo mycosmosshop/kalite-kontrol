@@ -4568,6 +4568,11 @@ const izUretimSatir=s=>{ const p=String(s.stok_adi||'').split('|'); return {maki
 // üretim izinde sevk günü = müşteri irsaliyesinin günü (Saniteks üzerinden gittiyse); yoksa yükleme günü
 const izSevkGun=kok=>{ const e=(kok||{}).ek||{}, c=(e.gecis||{}).cikis||[]; return c.length?[...new Set(c.map(x=>String(x.tarih||'').slice(0,10)))].sort():[(e.uretim||{}).yukleme]; };
 const izMakSade=x=>String(x||'').toLocaleUpperCase('tr').replace(/İ/g,'I').replace(/[^A-Z0-9ÇĞÖŞÜ]/g,'');
+// kayıtlı izde asıl müşteri: Saniteks üzerinden gidende Saniteks'in sevk ettiği firma
+const izMusteri=r=>{ const c=Array.isArray(r.cikis)?[...new Set(r.cikis.map(x=>x.musteri).filter(Boolean))]:[]; return c.length?c[0]+(c.length>1?' +'+(c.length-1):''):(r.musteri||''); };
+// üretim listesi: gün + makine + iş emri = bir satır
+function izUretimGrup(list){ const m={}; list.forEach(s=>{ const u=izUretimSatir(s), k=[s.tarih,u.makine,u.isEmri].join('|'), g=m[k]=m[k]||{tarih:s.tarih,makine:u.makine,isEmri:u.isEmri,uretilen:0,sevkEdilen:0,stokta:0,sevk:[],satir:[]}, q=Number(s.miktar)||0;
+  g.satir.push(s); g.uretilen+=q; if(s.seri){ g.sevkEdilen+=q; g.sevk.push(s); } else g.stokta+=q; }); return Object.values(m); }
 const izUretimSuz=(l,mak)=>{ const m=izMakSade(mak); return (l||[]).filter(s=>!m||izMakSade(izUretimSatir(s).makine).startsWith(m)); };
 const izUretimKey=(urun,s)=>{ const u=izUretimSatir(s); return ['uretim',urun,s.seri||'',s.sira||'',u.isEmri,String(s.tarih||'').slice(0,10),u.makine,u.yukleme].join(':'); };
 // ileri iz sonucu: lotun ulaştığı sevkler. Saniteks'e giden malın Saniteks → müşteri çıkışları ayrı satırdır; şube transferi müşteri değildir
@@ -4997,12 +5002,12 @@ async function renderIzleme(root){
   // 📁 KAYITLI İZLER — 💾 Kaydet ile dondurulan (kilitli) izler; tıkla → aç
   async function loadSaved(){
     savedBox.innerHTML='';
-    const {data}=await sb.from('izleme_node').select('trace_key,stok_kodu,irsaliye,musteri,tedarikci,tarih,miktar,tur').in('tur',['sevk','giris']).is('parent_no',null).eq('kilitli',true).order('tarih',{ascending:false}).limit(300);
+    const {data}=await sb.from('izleme_node').select('trace_key,stok_kodu,irsaliye,musteri,tedarikci,tarih,miktar,tur,cikis:ek->gecis->cikis,uretim:ek->uretim').in('tur',['sevk','giris']).is('parent_no',null).eq('kilitli',true).order('tarih',{ascending:false}).limit(300);
     if(!data||!data.length)return;
     const card=el('div',{class:'card'});
     card.append(el('div',{style:'font-weight:700;margin-bottom:6px'},'📁 Kayıtlı (dondurulmuş) izler — '+data.length+' · birine “Aç” de'));
     const list=el('div',{style:'max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:8px'});
-    const tb=el('table'); tb.append(el('thead',{},el('tr',{},...['Yön','Tarih','İrsaliye','Kod','Müşteri / tedarikçi','Miktar',''].map(x=>el('th',{},x)))));
+    const tb=el('table'); tb.append(el('thead',{},el('tr',{},...['Yön','Sevk / giriş tarihi','İrsaliye','Kod','Üretim tarihi','Müşteri / tedarikçi','Miktar',''].map(x=>el('th',{},x)))));
     const body=el('tbody');
     data.forEach(r=>{ const yon=r.tur==='giris'?'ileri':'geri'; r.musteri=r.musteri||r.tedarikci; const p=(r.irsaliye||'').split('/'); const sObj={seri:(p[0]||'').trim(),sira:(p[1]||'').trim(),musteri:r.musteri,tarih:r.tarih,miktar:r.miktar,key:r.trace_key};
       body.append(el('tr',{},
@@ -5010,7 +5015,8 @@ async function renderIzleme(root){
         el('td',{style:'white-space:nowrap'},r.tarih?fmtDate(r.tarih):''),
         el('td',{style:'white-space:nowrap;font-weight:600'},r.irsaliye||''),
         el('td',{},esc(r.stok_kodu||'')),
-        el('td',{style:'font-size:12px'},esc((r.musteri||'').slice(0,28))),
+        el('td',{style:'white-space:nowrap'},r.uretim&&r.uretim.gun?fmtDate(r.uretim.gun):''),
+        el('td',{style:'font-size:12px'},izMusteri(r).slice(0,40)),
         el('td',{style:'text-align:right'},r.miktar!=null?commaFmt(r.miktar):''),
         el('td',{},el('div',{style:'display:flex;gap:5px;justify-content:flex-end'},
           el('button',{class:'btn sm sec',style:'flex:0;white-space:nowrap',onclick:()=>{ yonSec(yon); fUrun.value=r.stok_kodu||''; _izKeep={...(_izKeep||{}),urun:r.stok_kodu,key:r.trace_key,irs:r.irsaliye,s:sObj}; loadTrace(r.trace_key, r.irsaliye, sObj); }},'📂 Aç'),
@@ -5415,7 +5421,7 @@ async function renderIzleme(root){
   async function otoIzle(){
     if(otoBtn.disabled)return; otoBtn.disabled=true;
     try{ const l=await loadSevkler(); if(!l)return; if(uretimMi()){ const g=l.filter(x=>x.seri); if(!g.length){ toast(l.length?'Bu üretim henüz sevk edilmemiş, stokta.':'Bu tarih ve makinede üretim bulunamadı.','err'); return; }
-        if(g.length===1)await doTrace((fUrun.value||'').trim(),g[0]); else toast(g.length+' kayıt bulundu — listeden birine İzle de.','ok'); return; }
+        if(g.length===1)await doTrace((fUrun.value||'').trim(),g[0]); else toast('Bu üretim '+g.length+' sevkle gitmiş — üretime tıkla, sevki seç.','ok'); return; }
       const s=(IZ_YON==='ileri'?izSonLot:izSonSevk)(l);
       if(!s){ toast(IZ_YON==='ileri'?'Bu malzemenin kullanılmış giriş lotu bulunamadı.':'Bu ürün için sevk bulunamadı.','err'); return; }
       await doTrace((fUrun.value||'').trim(),s); }finally{ otoBtn.disabled=false; }
@@ -5423,17 +5429,24 @@ async function renderIzleme(root){
   function renderSevkList(urun, list){
     sevkBox.innerHTML=''; const ileri=IZ_YON==='ileri', uret=!ileri&&!!(list[0]&&String(list[0].urun_kodu||'').startsWith('URETIM:')||(!list.length&&uretimMi()));
     const card=el('div',{class:'card'});
-    card.append(el('div',{style:'font-weight:700;margin-bottom:6px'},ileri?`📦 ${esc(urun)} — ${list.length} giriş lotu · birine “İzle” de`:uret?`🏭 ${esc(urun)} — ${list.length} üretim / sevk satırı · birine “İzle” de`:`🚚 ${esc(urun)} — ${list.length} sevk · birine “İzle” de`));
+    card.append(el('div',{style:'font-weight:700;margin-bottom:6px'},ileri?`📦 ${esc(urun)} — ${list.length} giriş lotu · birine “İzle” de`:uret?`🏭 ${esc(urun)} — ${izUretimGrup(list).length} üretim`:`🚚 ${esc(urun)} — ${list.length} sevk · birine “İzle” de`));
     if(!list.length){ card.append(el('div',{style:'color:var(--muted)'},ileri?'Bu malzemenin giriş lotu bulunamadı.':uret?'Bu tarih ve makinede üretim bulunamadı.':'Bu ürün için sevk bulunamadı.')); sevkBox.append(card); return; }
     const search=el('input',{class:'inp',placeholder:ileri?'🔍 giriş evrakı / lot / tedarikçi / tarih ara…':uret?'🔍 makine / iş emri / irsaliye / müşteri ara…':'🔍 irsaliye / müşteri / tarih ara…',style:'width:100%;margin-bottom:6px'});
     const listDiv=el('div',{style:'max-height:330px;overflow:auto;border:1px solid var(--line);border-radius:8px'});
     const draw=()=>{ const q=(search.value||'').toLowerCase().trim(); listDiv.innerHTML='';
-      const tb=el('table'); tb.append(el('thead',{},el('tr',{},...(ileri?['Tarih','Giriş evrakı','Lot','Tedarikçi','Miktar','']:uret?['Üretim tarihi','Makine','İş emri','Sevk tarihi','Sanifoam irsaliyesi','Müşteri','Miktar','']:['Tarih','İrsaliye','Müşteri','Miktar','']).map(x=>el('th',{},x)))));
+      const tb=el('table'); tb.append(el('thead',{},el('tr',{},...(ileri?['Tarih','Giriş evrakı','Lot','Tedarikçi','Miktar','']:uret?['Üretim tarihi','Makine','İş emri','Üretilen','Sevk edilen','Stokta','']:['Tarih','İrsaliye','Müşteri','Miktar','']).map(x=>el('th',{},x)))));
       const body=el('tbody');
-      list.filter(s=>!q||(`${s.seri}/${s.sira} ${s.musteri||''} ${ileri||uret?(s.stok_adi||''):''} ${fmtDate(s.tarih)}`).toLowerCase().includes(q)).slice(0,300).forEach(s=>{
-        if(uret){ const u=izUretimSatir(s); body.append(el('tr',{},el('td',{style:'white-space:nowrap;font-weight:600'},fmtDate(s.tarih)),el('td',{style:'font-size:12px'},u.makine),el('td',{},u.isEmri),el('td',{style:'white-space:nowrap'},u.sevk?fmtDate(u.sevk):''),
-          el('td',{style:'white-space:nowrap'},s.seri?(s.seri+'/'+s.sira):''),el('td',{style:'font-size:12px'},(s.musteri||'').slice(0,90)),el('td',{style:'text-align:right'},s.miktar!=null?commaFmt(s.miktar):''),
-          el('td',{},s.seri?el('button',{class:'btn sm',style:'flex:0;white-space:nowrap',onclick:()=>doTrace(urun,s)},'🔎 İzle'):''))); return; }
+      const sec=list.filter(s=>!q||(`${s.seri}/${s.sira} ${s.musteri||''} ${ileri||uret?(s.stok_adi||''):''} ${fmtDate(s.tarih)}`).toLowerCase().includes(q));
+      if(uret) izUretimGrup(list).filter(g=>g.satir.some(s=>sec.includes(s))).forEach(g=>{   // her üretim tek satır; sevkleri tıklayınca altında açılır
+        let ac=null; const tr=el('tr',{style:g.sevk.length?'cursor:pointer':'',onclick:()=>{ if(!g.sevk.length)return; if(ac){ ac.remove(); ac=null; return; }
+            ac=el('tr',{},el('td',{colSpan:7,style:'padding:4px 8px 10px 28px'},el('table',{},el('thead',{},el('tr',{},...['Sevk tarihi','Sanifoam irsaliyesi','Müşteri','Miktar',''].map(x=>el('th',{},x)))),el('tbody',{},...g.sevk.map(s=>{ const u=izUretimSatir(s); return el('tr',{},
+              el('td',{style:'white-space:nowrap'},u.sevk?fmtDate(u.sevk):''),el('td',{style:'white-space:nowrap;font-weight:600'},s.seri+'/'+s.sira),el('td',{style:'font-size:12px'},(s.musteri||'').slice(0,90)),el('td',{style:'text-align:right'},commaFmt(s.miktar)),
+              el('td',{},el('button',{class:'btn sm',style:'flex:0;white-space:nowrap',onclick:()=>doTrace(urun,s)},'🔎 İzle'))); }))))); tr.after(ac); }},
+          el('td',{style:'white-space:nowrap;font-weight:600'},fmtDate(g.tarih)),el('td',{style:'font-size:12px'},g.makine),el('td',{},g.isEmri),
+          ...[g.uretilen,g.sevkEdilen,g.stokta].map(x=>el('td',{style:'text-align:right'},commaFmt(x))),
+          el('td',{},g.sevk.length===1?el('button',{class:'btn sm',style:'flex:0;white-space:nowrap',onclick:e=>{ e.stopPropagation(); doTrace(urun,g.sevk[0]); }},'🔎 İzle'):g.sevk.length?el('button',{class:'btn sm sec',style:'flex:0;white-space:nowrap'},'Sevkleri ('+g.sevk.length+')'):''));
+        body.append(tr); });
+      else sec.slice(0,300).forEach(s=>{
         body.append(el('tr',{},
           el('td',{style:'white-space:nowrap'},fmtDate(s.tarih)),
           el('td',{style:'white-space:nowrap;font-weight:600'},(s.seri||'')+'/'+(s.sira||''),izNoEl(ileri?izNo.lot(urun,s.seri,s.sira):izNo.svk(s.seri,s.sira))),
