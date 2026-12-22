@@ -2,7 +2,7 @@
 //   node test_izleme.js
 const fs = require('fs'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/kalite_kontrol.html', 'utf8').replace(/\r\n/g, '\n');
-const blok = html.slice(html.indexOf('const IZ_KANIT='), html.indexOf('// -- iz v2 sonu'));
+const blok = html.slice(html.indexOf('const IZN='), html.indexOf('// -- iz v2 sonu'));
 const { izV2mi, izV2Kutle, izV2PartiOk, izV2Ozet, izSonSevk, izV2Olcum, izV2Sayfalar, izV2Sonuc, izV2Dokum, izGercek, izV2Tamamla, izIleriMi, izIleriSonuc, izSonLot, izUretimSuz, izUretimKey, izSevkGun } = new Function(blok + '\nreturn {izV2mi,izV2Kutle,izV2PartiOk,izV2Ozet,izSonSevk,izV2Olcum,izV2Sayfalar,izV2Sonuc,izV2Dokum,izGercek,izV2Tamamla,izIleriMi,izIleriSonuc,izSonLot,izUretimSuz,izUretimKey,izSevkGun};')();
 
 const iz = () => [
@@ -44,6 +44,13 @@ const tz = [{ node_no: 1, tur: 'uretim', work_order: '9', ek: { ops: [{ op: 2, b
 izV2Tamamla(tz, { kayit: { '9|2': [kr({}, { note: null }), kr({ gun: '2026-11-20' }, { note: null }), kr({ stage: 'seri_basi' }, { note: null })] }, gkk: {} });
 const to = tz[0].ek.ops[0]; assert.deepStrictEqual([to.seri_basi, to.son, to.web, to.olcum.length, to.olcum[0].d[0][1], to.olcum[0].k], [3, 1, ['son'], 1, 96.5, 'Web ERP'], 'LeanSys ölçümü ezilmez, başka tarihin kaydı alınmaz');
 
+// akış: ölçüm partinin gününe ayrılır, bağ ortak numarayı yazar
+{ const { izPartiOlcum, izBag, izGunler, izRetSay } = new Function(blok + '\nreturn {izPartiOlcum,izBag,izGunler,izRetSay};')(), L = [{ tip: 2, o: 'En', d: [['2025-06-19 12:00', 1, 0], ['2026-07-20 10:00', 2, 1], ['2026-08-01 10:00', 3, 1]] }];
+  let p = izPartiOlcum(L, ['2026-07-20']); assert.deepStrictEqual([p.tam, p.bu[0].d.length, p.diger[0].d.length, izRetSay(p.bu), izRetSay(p.diger)], [true, 1, 2, 0, 1]);
+  p = izPartiOlcum(L, ['2026-07-25']); assert.deepStrictEqual([p.tam, p.gun], [false, ['2026-07-20']], 'o gün ölçüm yoksa önceki en yakın gün'); assert.deepStrictEqual(izPartiOlcum([], ['2026-07-25']).bu, []);
+  assert.deepStrictEqual(izGunler({ tarih: '2026-08-20', ek: { barkodlar: [{ t: '2026-08-19 13:51' }] } }), ['2026-08-19']);
+  assert.strictEqual(izBag({ tur: 'sevk' }, { tur: 'uretim', work_order: '9', ek: { barkodlar: [{ b: '1' }, { b: '2' }, { b: '3' }] } }), 'etiket barkodu 1, 2 … +1');
+  assert.strictEqual(izBag({ tur: 'uretim', work_order: '9', node_no: 1 }, { tur: 'uretim', work_order: '9', node_no: 2 }), 'iş emri 9'); }
 // otomatik izleme: önce müşteriye giden son sevk (Saniteks); yoksa Sanifoam → Saniteks sevki
 const V = (sira, tarih, musteri) => ({ seri: 'X', sira, tarih, musteri }), ST = 'SANITEKS SÜNGER SANAYI TURIZM';
 assert.strictEqual(izSonSevk([V(1564, '2026-11-20', ST), V(4560, '2026-11-13', 'F.H.P. · Saniteks'), V(4541, '2026-11-09', 'F.H.P. · Saniteks')]).sira, 4560);
