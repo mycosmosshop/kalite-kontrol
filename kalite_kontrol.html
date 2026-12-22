@@ -4901,8 +4901,7 @@ async function renderIzleme(root){
   root.innerHTML='';
   const isAdmin=(PROFILE&&PROFILE.is_admin)||can('import');
   root.append(el('div',{class:'card'},
-    el('h3',{style:'margin-top:0'},'🔎 İzlenebilirlik'),
-    el('p',{style:'color:var(--muted);margin:-4px 0 0;font-size:12.5px;line-height:1.5',html:'<b>⬅ Geri izleme:</b> sevkten hammadde lotuna. Ürün kodunu listeden seç (ya da yazıp Enter / <b>⚡ Otomatik İzle</b>) → müşteriye giden son sevki bulup zinciri kurar; başka bir sevk için listeden <b>🔎 İzle</b>. Ürünün üstündeki <b>tarih ve makineden</b> gitmek için <b>Tarih türü</b>nü “Üretim tarihi (inkjet)” yap: <b>müşteri sevki → Saniteks → Sanifoam sevki → üretim partisi (iş emri) → kullanılan hammaddeler → tedarikçi girişi/mal kabul</b>.<br><b>➡ İleri izleme:</b> bir hammadde giriş lotundan müşteriye. Malzeme kodunu seç → <b>giriş lotu → kullanıldığı üretimler → ürün → Sanifoam sevki → Saniteks → müşteri</b>.<br>İz açılınca zincir soldan sağa görünür; okların üstünde <b>iki kaydı bağlayan ortak numara</b> yazar. Bir adıma tıkla → kayıtları, bir satıra tıkla → sevke kadar bağlantısı açılır. Kaynak <b>LeanSys — SALT-OKUNUR</b>; hiçbir veri değiştirilmez/silinmez.'})));
+    el('h3',{style:'margin:0'},'🔎 İzlenebilirlik')));
   const fUrun=el('input',{class:'inp',placeholder:'kod yaz ya da listeden seç',style:'min-width:210px',list:'izUrunDL',autocomplete:'off'});
   fUrun.onkeydown=e=>{ if(e.key==='Enter')otoIzle(); };
   fUrun.oninput=e=>{ if(e.inputType==='insertReplacementText')otoIzle(); };   // listeden seçildi → kendiliğinden izle
