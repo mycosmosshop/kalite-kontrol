@@ -4728,21 +4728,19 @@ function izV2Excel(nodes){
 }
 // ölçüm raporu penceresi (GKK ya da bir operasyonun seri başı / proses / son kontrolü)
 // ölçüm penceresi: her özellik TEK satır. bilgi=[[ad,değer]] ölçümün hangi kayda ait olduğunu söyler; diger = aynı iş emrinin başka günleri
-function izV2Rapor(baslik,bilgi,gruplar,neden,gir,diger,yol){
+function izV2Rapor(baslik,bilgi,gruplar,neden,gir,diger){
   const root=$('#modalRoot'); root.innerHTML='';
   const D=t=>{ const s=String(t||''); return s.length>10?(fmtDate(s.slice(0,10))+' '+s.slice(11,16)):(s?fmtDate(s):''); };
-  const istenen=g=>{ const h=(izHedef(g)+' '+izBirim(g)).trim(), l=g.al!=null&&g.us!=null&&g.al===g.us&&g.al===g.h?'':izLimit(g); return el('span',{},h,l?el('span',{style:'color:var(--muted)'},(h?' · ':'')+'sınır '+l):''); };
-  const olculen=g=>{ const s=g.d.filter(d=>d[1]!=null), n=g.d.length, v=[...new Set(s.map(d=>d[1]))], soluk=t=>el('span',{style:'color:var(--muted);font-weight:400'},t), ret=izRetSay([g]);
-    if(!s.length)return el('span',{},el('b',{},ret?(ret===n?'Uygun değil':(ret+' uygun değil')):'Uygun'),soluk(' · '+n+' kez bakıldı'));
-    if(v.length===1&&s.length===n)return el('span',{},el('b',{},izSayi(v[0])),soluk(' · '+(n>1?(n+' ölçümün hepsi'):'1 ölçüm')));
-    return el('span',{},...g.d.slice(0,40).flatMap((d,i)=>[i?soluk(' · '):'',el('b',{style:d[2]?'':'color:var(--ret)',title:D(d[0])+(d[3]?(' · '+d[3]):'')},d[1]!=null?izSayi(d[1]):(d[2]?'Uygun':'Uygun değil'))]),n>40?soluk(' … +'+(n-40)):''); };
-  const tablo=l=>el('table',{style:'width:100%;font-size:13px'},el('thead',{},el('tr',{},...['Ölçülen özellik','İstenen','Bulunan','Sonuç'].map(x=>el('th',{},x)))),
-    el('tbody',{},...l.map(g=>el('tr',{},el('td',{style:'font-weight:600'},g.o||''),el('td',{},istenen(g)),el('td',{},olculen(g)),el('td',{style:'white-space:nowrap'},el('span',{class:'pill '+(izRetSay([g])?'ret':'ok')},izRetSay([g])?(izRetSay([g])+' ret'):'Uygun'))))));
-  const m=el('div',{class:'modal',style:'position:relative;max-width:900px'}); m.append(el('button',{class:'close-x',onclick:()=>root.innerHTML=''},'×'),el('h3',{},baslik));
-  const z=gruplar.flatMap(g=>g.d), t=z.map(d=>String(d[0]||'')).filter(Boolean).sort(), kim=[...new Set(z.map(d=>d[3]).filter(Boolean))], kay=[...new Set(gruplar.map(g=>g.k||'LeanSys'))];
-  const b=[...bilgi,...(t.length?[['Ölçüm zamanı',D(t[0])+(t[t.length-1]!==t[0]?(' – '+(t[0].slice(0,10)===t[t.length-1].slice(0,10)?t[t.length-1].slice(11,16):D(t[t.length-1]))):'')]]:[]),...(kim.length?[['Ölçen',kim.join(', ')]]:[]),...(kay.length?[['Kaynak',kay.join(' + ')]]:[])].filter(x=>x[1]);
-  m.append(el('div',{class:'izb'},...b.map(([a,v])=>el('div',{},el('span',{},a),el('b',{},v)))));
-  if(yol)m.append(el('div',{style:'font-size:12px;color:var(--muted)'},'Sevke kadar bağlantısı'),yol,el('div',{style:'height:8px'}));
+  const bos=x=>x==null||x===''?'-':x, orta='text-align:center;color:var(--muted)';
+  const tablo=l=>el('div',{class:'tbl-wrap'},el('table',{},el('thead',{},el('tr',{},...['Ölçü No','Ölçülecek Değer','Hedef Nicel','Hedef Nitel','Alt Limit','Üst Limit','Yöntem','Örnek #','Ölçüm','Uygun','Ölçümcü'].map(x=>el('th',{},x)))),
+    el('tbody',{},...l.flatMap((g,i)=>g.d.map((d,s)=>el('tr',{title:D(d[0])},el('td',{style:'font-weight:800;text-align:center;color:var(--accent)'},String(i+1)),el('td',{style:'min-width:130px;font-weight:600'},g.o||''),
+      el('td',{},g.h!=null?(izSayi(g.h)+' '+(g.hn||'')).trim():'-'),el('td',{style:'max-width:220px;color:var(--muted);font-size:12px'},g.h!=null?'-':bos(g.hn)),el('td',{},g.al!=null?izSayi(g.al):'-'),el('td',{},g.us!=null?izSayi(g.us):'-'),el('td',{},bos(g.y)),
+      el('td',{style:orta},(s+1)+'/'+g.d.length),el('td',{},d[1]!=null?el('input',{class:'cell-inp',style:'width:84px;border-color:var(--'+(d[2]?'ok':'ret')+')',value:izSayi(d[1]),disabled:true}):el('span',{style:'color:var(--muted)'},'—')),
+      el('td',{},el('button',{type:'button',class:'tgl '+(d[2]?'ok':'ret'),disabled:true,html:'<span class="lbl">'+(d[2]?'OK':'RET')+'</span><span class="knob"></span>'})),el('td',{style:'white-space:nowrap'},bos(d[3]))))))));
+  const m=el('div',{class:'modal',style:'position:relative;max-width:1500px'}); m.append(el('button',{class:'close-x',onclick:()=>root.innerHTML=''},'×'),el('h3',{},baslik));
+  const z=gruplar.flatMap(g=>g.d), t=z.map(d=>String(d[0]||'')).filter(Boolean).sort(), kay=[...new Set(gruplar.map(g=>g.k||'LeanSys'))];
+  const b=[...bilgi,...(t.length?[['Kontrol Zamanı',D(t[0])+(t[t.length-1]!==t[0]?(' – '+(t[0].slice(0,10)===t[t.length-1].slice(0,10)?t[t.length-1].slice(11,16):D(t[t.length-1]))):'')]]:[]),...(kay.length?[['Kaynak',kay.join(' + ')]]:[])].filter(x=>x[1]);
+  m.append(el('div',{class:'kk-meta'},...b.map(([a,v],i)=>el('div',{class:'kk-meta-item',style:i?'':'grid-column:1/-1'},el('span',{class:'kk-meta-l'},'» '+a+': '),el('b',{},v)))));
   if(gruplar.length)m.append(tablo(gruplar)); else m.append(el('div',{class:'empty'},'Ölçüm yok: '+(neden||'LeanSys’te bu adımın kaydı bulunamadı')+'.'));
   if((diger||[]).length){ const r=izRetSay(diger), d=el('details',{style:'margin-top:12px'},el('summary',{style:'cursor:pointer;font-size:13px;color:var(--muted)'},'Aynı iş emrinin başka günlerindeki ölçümler ('+diger.reduce((a,q)=>a+q.d.length,0)+(r?(', '+r+' ret'):'')+')')); d.addEventListener('toggle',()=>{ if(d.open&&d.children.length===1)d.append(tablo(diger)); }); m.append(d); }
   if(gir)m.append(el('div',{style:'margin-top:12px;display:flex;justify-content:flex-end'},el('button',{class:'btn sm sec',style:'flex:0;white-space:nowrap',onclick:()=>{ root.innerHTML=''; gir(); }},'✍ Web ERP’de kontrol gir / gör')));
@@ -4846,8 +4844,8 @@ function izV2Ciz(nodes,bp,web,yetki,malKabul){
   const hap=(ad,red,tikla,ipucu)=>el('button',{class:'izh '+(red?'ret':'ok'),title:ipucu||'Ölçümleri aç',onclick:e=>{ e.stopPropagation(); tikla(); }},ad+(red?(' · '+red+' ret'):' ✔'));
   const gir=(ad,tikla)=>el('button',{class:'izh',title:'Kontrol planında var — kontrol gir',onclick:e=>{ e.stopPropagation(); tikla(); }},'✍ '+ad+' gir');
   const turet=a=>((web&&web.turet)||{})[a], tur=(ad,q,tikla)=>el('button',{class:'izh ok',style:'opacity:.85;outline:1px dashed #b45309;outline-offset:-1px',title:q.n+' kayıt ama TÜRETİLMİŞ (gerçek/operatör kaydı değil, plana göre otomatik üretildi). Tıkla → kayıtlar.',onclick:e=>{ e.stopPropagation(); tikla(); }},ad+' '+q.n+' ◇');
-  const olcAc=(n,o,a,p)=>izV2Rapor(IZ_TIP[IZ_ASAMA[a]]+' raporu',[['Ürün',(n.stok_kodu||'')+' '+(n.stok_adi||'')],['Hangi üretim kaydına ait','iş emri '+(n.work_order||'')+' · Op'+o.op+' · '+(o.makine||'')],['Partinin üretim günü',izGunler(n).map(T).join(', ')]],p.bu,null,()=>izV2Kontrol(n,o,a),p.diger,yol(n));
-  const gkkAc=g=>{ const k=g.ek.gkk; izV2Rapor('Giriş kalite raporu (GKK)',[['Malzeme',(g.stok_kodu||'')+' '+(g.stok_adi||'')],['Hangi girişe ait','giriş evrakı '+(g.irsaliye||'')+(g.lot_no?(' · lot '+g.lot_no):'')],['Tedarikçi',g.tedarikci||''],['Geliş tarihi',T(g.tarih)]],k.olcum,k.neden,()=>izV2Giris(g),null,yol(g)); };
+  const olcAc=(n,o,a,p)=>izV2Rapor(STAGES[a]+' Kontrol Kaydı',[['Ürün Adı',n.stok_adi||n.stok_kodu||''],['Ürün Kodu',n.stok_kodu||''],['Makine Adı',o.makine||''],['Op No',String(o.op??'')],['İş Emri',n.work_order||''],['Üretim Tarihi',izGunler(n).map(T).join(', ')],['Üretim Operatörü',(o.operator||[]).join(', ')]],p.bu,null,()=>izV2Kontrol(n,o,a),p.diger);
+  const gkkAc=g=>{ const k=g.ek.gkk; izV2Rapor(STAGES.giris+' Kontrol Kaydı',[['Ürün Adı',g.stok_adi||g.stok_kodu||''],['Ürün Kodu',g.stok_kodu||''],['Tedarikçi',g.tedarikci||''],['İrsaliye No',g.irsaliye||''],['İrsaliye Tarihi',T(g.tarih)],['Gelen Miktar',g.miktar!=null?izSayi(g.miktar)+' '+(g.birim||''):''],['Lot No',g.lot_no||'']],k.olcum,k.neden,()=>izV2Giris(g),null); };
   const kontrol=(n,o)=>el('span',{class:'izhs'},...AS.map(([ad,a])=>{ const p=partiO(n,o,a), w=((web&&web.uretim)||{})[n.work_order+'|'+o.op]||{};
     if(!p.bu.length){ const q=turet(n.work_order+'|'+o.op+'|'+a); return !izGir(o,w,a)?'':(q?tur(ad,q,()=>{ KAYIT_PROD=null;KAYIT_PRODS=q.p.slice();KAYIT_IRS=null;KAYIT_STAGE=a;KAYIT_FILT={start:'',end:'',stock:''};switchTab('kayitlar'); }):(web&&web.plan&&!web.plan.has(n.stok_kodu))?'':gir(ad,()=>izV2Kontrol(n,o,a))); }
     return hap(ad,izRetSay(p.bu),()=>olcAc(n,o,a,p)); }));
