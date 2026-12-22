@@ -113,6 +113,9 @@ rk[0].ek.denk.cikti_recete = null; rk[0].ek.denk.cikti_kg = 18; assert.deepStric
 // kesim/kenar payı: 2,04 m² levhadan 108 adet 110x150 mm → %12,6; farktan ayrı gösterilir
 { const u = { node_no: 1, parent_no: null, tur: 'uretim', stok_kodu: 'F', miktar: 108, ek: { v: 2, denk: { cikti_kg: 87, giren_kg: 100, parca: { en: 110, boy: 150, adet: 1, m2: 2.04 }, kalemler: [{ kod: 'X', ihtiyac: 1, birim: 'Kg', kg: 100 }] } } };
   const d = izV2Dokum([u], u); assert.strictEqual(d.kesimYuzde.toFixed(1), '12.6'); assert.strictEqual(d.fark, 13); assert(Math.abs(d.kesim + d.acik - 13) < 1e-9 && d.acik < 0.4); }
+// üretim listesi: aynı üretimin sevkleri tek satırda toplanır
+{ const g = new Function(blok + '\nreturn izUretimGrup;')()([{ tarih: '2026-11-09', stok_adi: 'MP4|1|2026-11-10', seri: 'V26', sira: 1, miktar: 1728 }, { tarih: '2026-11-09', stok_adi: 'MP4|1|2026-12-16', seri: 'V26', sira: 2, miktar: 576 }, { tarih: '2026-11-09', stok_adi: 'MP4|1|', seri: null, miktar: 100 }, { tarih: '2026-11-09', stok_adi: 'MP8|1|', seri: null, miktar: 5 }]);
+  assert.deepStrictEqual(g.map(x => [x.uretilen, x.sevkEdilen, x.stokta, x.sevk.length]), [[2404, 2304, 100, 2], [5, 0, 5, 0]]); }
 // aynı numaralı web ERP kayıtları: sentetik üretim, izleme-türet ve "Otomatik Üret" kayıtları listeye girmez
 (async () => {
   const i = html.indexOf('  async function izNoErp('), kod = html.slice(i, html.indexOf('\n  }\n', i) + 4), g = html.match(/const izGercek=.*/)[0], olc = [{ samples: [{ value: 1, note: '' }] }];
