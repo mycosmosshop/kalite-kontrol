@@ -4779,12 +4779,15 @@ function izV2Tamamla(nodes,web){
 }
 // web ERP'deki GERÇEK kayıtlar (otomatik üretilen/türetilenler sayılmaz)
 async function izV2Web(nodes){
-  const w={uretim:{},giris:{},kayit:{},gkk:{}}; const say=(m,k,s)=>{ const o=m[k]||(m[k]={}); o[s]=(o[s]||0)+1; };
+  const w={uretim:{},giris:{},kayit:{},gkk:{},turet:{}};   // turet: Türet'in doldurduğu kontroller {n,p:üretim id} — ekranda eskisi gibi ◇ ile, ölçüm raporuna/Excel'e girmez
+  const say=(m,k,s)=>{ const o=m[k]||(m[k]={}); o[s]=(o[s]||0)+1; };
   const parca=async(liste,f)=>{ for(let i=0;i<liste.length;i+=100)await f(liste.slice(i,i+100)); };
   const wos=[...new Set(nodes.filter(n=>n.tur==='uretim'&&n.work_order).map(n=>String(n.work_order)))], pid={};
-  await parca(wos,async p=>{ const {data}=await sb.from('productions').select('id,work_order,op_no,sentetik,start_time,prod_date').in('work_order',p); (data||[]).forEach(x=>{ if(x.sentetik!==true)pid[x.id]={k:x.work_order+'|'+x.op_no,gun:String(x.start_time||x.prod_date||'').slice(0,10)}; }); });
-  const hepsi=async(alan,sut,p,f)=>{ for(let i=0;;i+=1000){ const {data}=await sb.from('control_records').select(sut).in(alan,p).order('id').range(i,i+999); (data||[]).filter(izGercek).forEach(f); if(!data||data.length<1000)break; } };
-  await parca(Object.keys(pid),p=>hepsi('production_id','id,production_id,stage,note,checked_at,operator,vals',p,r=>{ const x=pid[r.production_id]; say(w.uretim,x.k,r.stage); (w.kayit[x.k]=w.kayit[x.k]||[]).push({...r,gun:x.gun}); }));
+  await parca(wos,async p=>{ const {data}=await sb.from('productions').select('id,work_order,op_no,sentetik,start_time,prod_date').in('work_order',p); (data||[]).forEach(x=>{ pid[x.id]={k:x.work_order+'|'+x.op_no,s:x.sentetik===true,gun:String(x.start_time||x.prod_date||'').slice(0,10)}; }); });
+  const hepsi=async(alan,sut,p,f)=>{ for(let i=0;;i+=1000){ const {data}=await sb.from('control_records').select(sut).in(alan,p).order('id').range(i,i+999); (data||[]).forEach(r=>{ if(r.note==='izleme-türet'){ const a=(alan==='production_id'?pid[r.production_id].k:r.mal_kabul_rec_id)+'|'+r.stage, q=w.turet[a]=w.turet[a]||{n:0,p:[]}; q.n++; if(r.production_id&&!q.p.includes(r.production_id))q.p.push(r.production_id); } else if(izGercek(r))f(r); }); if(!data||data.length<1000)break; } };
+  await parca(Object.keys(pid),p=>hepsi('production_id','id,production_id,stage,note,checked_at,operator,vals',p,r=>{ const x=pid[r.production_id]; if(x.s)return; say(w.uretim,x.k,r.stage); (w.kayit[x.k]=w.kayit[x.k]||[]).push({...r,gun:x.gun}); }));
+  // kendi kontrol planı olmayan ara kodda (plan ana üründe) kontrol düğmesi çıkmaz
+  await parca([...new Set(nodes.filter(n=>n.tur==='uretim'&&n.stok_kodu).map(n=>n.stok_kodu))],async p=>{ const {data}=await sb.from('control_plan_list').select('stock_code').in('stock_code',p); if(data){ w.plan=w.plan||new Set(); data.forEach(x=>w.plan.add(x.stock_code)); } });
   const rec=[...new Set(nodes.map(n=>n.ek&&n.ek.gkk&&n.ek.gkk.detay).filter(Boolean))];
   await parca(rec,p=>hepsi('mal_kabul_rec_id','id,mal_kabul_rec_id,stage,note,checked_at,operator,vals',p,r=>{ say(w.giris,r.mal_kabul_rec_id,'giris'); (w.gkk[r.mal_kabul_rec_id]=w.gkk[r.mal_kabul_rec_id]||[]).push(r); }));
   return w;
@@ -4835,13 +4838,14 @@ function izV2Ciz(nodes,bp,web,yetki,malKabul){
   const AS=[['seri başı','seri_basi'],['proses','proses'],['son kontrol','son']], partiO=(n,o,a)=>izPartiOlcum(izV2Olcum(nodes,n,o).filter(g=>g.tip===IZ_ASAMA[a]),izGunler(n));
   const hap=(ad,red,tikla,ipucu)=>el('button',{class:'izh '+(red?'ret':'ok'),title:ipucu||'Ölçümleri aç',onclick:e=>{ e.stopPropagation(); tikla(); }},ad+(red?(' · '+red+' ret'):' ✔'));
   const gir=(ad,tikla)=>el('button',{class:'izh',title:'Kontrol planında var — kontrol gir',onclick:e=>{ e.stopPropagation(); tikla(); }},'✍ '+ad+' gir');
+  const turet=a=>((web&&web.turet)||{})[a], tur=(ad,q,tikla)=>el('button',{class:'izh ok',style:'opacity:.85;outline:1px dashed #b45309;outline-offset:-1px',title:q.n+' kayıt ama TÜRETİLMİŞ (gerçek/operatör kaydı değil, plana göre otomatik üretildi). Tıkla → kayıtlar.',onclick:e=>{ e.stopPropagation(); tikla(); }},ad+' '+q.n+' ◇');
   const olcAc=(n,o,a,p)=>izV2Rapor(IZ_TIP[IZ_ASAMA[a]]+' raporu',[['Ürün',(n.stok_kodu||'')+' '+(n.stok_adi||'')],['Hangi üretim kaydına ait','iş emri '+(n.work_order||'')+' · Op'+o.op+' · '+(o.makine||'')],['Partinin üretim günü',izGunler(n).map(T).join(', ')]],p.bu,null,()=>izV2Kontrol(n,o,a),p.diger,yol(n));
   const gkkAc=g=>{ const k=g.ek.gkk; izV2Rapor('Giriş kalite raporu (GKK)',[['Malzeme',(g.stok_kodu||'')+' '+(g.stok_adi||'')],['Hangi girişe ait','giriş evrakı '+(g.irsaliye||'')+(g.lot_no?(' · lot '+g.lot_no):'')],['Tedarikçi',g.tedarikci||''],['Geliş tarihi',T(g.tarih)]],k.olcum,k.neden,()=>izV2Giris(g),null,yol(g)); };
   const kontrol=(n,o)=>el('span',{class:'izhs'},...AS.map(([ad,a])=>{ const p=partiO(n,o,a), w=((web&&web.uretim)||{})[n.work_order+'|'+o.op]||{};
-    if(!p.bu.length)return izGir(o,w,a)?gir(ad,()=>izV2Kontrol(n,o,a)):'';
+    if(!p.bu.length){ const q=turet(n.work_order+'|'+o.op+'|'+a); return !izGir(o,w,a)?'':(q?tur(ad,q,()=>{ KAYIT_PROD=null;KAYIT_PRODS=q.p.slice();KAYIT_IRS=null;KAYIT_STAGE=a;KAYIT_FILT={start:'',end:'',stock:''};switchTab('kayitlar'); }):(web&&web.plan&&!web.plan.has(n.stok_kodu))?'':gir(ad,()=>izV2Kontrol(n,o,a))); }
     return hap(ad,izRetSay(p.bu),()=>olcAc(n,o,a,p)); }));
   const gkk=g=>{ const k=(g.ek||{}).gkk||{}, w=((web&&web.giris)||{})[k.detay]||{};
-    return el('span',{class:'izhs'},(k.n&&(k.olcum||[]).length)?hap('GKK',k.ret,()=>gkkAc(g)):(!w.giris&&/^sayım/.test(k.neden||'')?'':gir('GKK',()=>izV2Giris(g))),
+    return el('span',{class:'izhs'},(k.n&&(k.olcum||[]).length)?hap('GKK',k.ret,()=>gkkAc(g)):(!w.giris&&/^sayım/.test(k.neden||'')?'':turet(k.detay+'|giris')?tur('GKK',turet(k.detay+'|giris'),()=>malKabul(g)):gir('GKK',()=>izV2Giris(g))),
       el('button',{class:'izh',onclick:e=>{ e.stopPropagation(); malKabul(g); }},'mal kabul')); };
   const denklik=n=>{ const d=n.ek.denk, p=d.parti, b=[];
     if(p)b.push(el('div',{style:'margin-bottom:8px',html:'<b>Adet:</b> üretilen '+izSayi(p.uretilen)+' '+esc(p.birim||'')+' = bu sevk '+izSayi(p.bu_sevk)+' + diğer sevkler '+izSayi(p.diger_sevk)+' + stokta '+izSayi(p.kalan)+(p.ic_cikis>0?(' + iç çıkış '+izSayi(p.ic_cikis)):'')+(p.geri>0?(' − sevkten geri girilen '+izSayi(p.geri)):'')+' → <b>%'+izSayi(p.yuzde)+'</b>'}));
